@@ -5,6 +5,7 @@ async function loadUpdateStatus(){
     const s=await updateApi('/api/updates/status');
     document.getElementById('updateRepository').value=s.repository||'';
     document.getElementById('updateCurrent').textContent=`Versão local: ${s.current} · Canal: ${s.repository||'não configurado'}`;
+    updateNote.textContent=s.repository?`Canal ativo: ${s.repository}. Clique em Verificar nova versão.`:'Canal ainda não configurado.';
   }catch(e){updateNote.textContent=e.message;}
 }
 document.getElementById('updateChannelForm').onsubmit=async e=>{
