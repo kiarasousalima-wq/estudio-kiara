@@ -25,3 +25,14 @@ O plugin GitHub permite consultar e alterar este repositório durante sessões a
 ## Prioridades permanentes para novas versões
 
 Priorizar funcionalidades ainda ausentes e reduzir preenchimento manual. Uma versão deve trazer melhorias verificáveis; documentar a diferença em relação à anterior. Na 4.1.0 foram integrados sete prêmios por posição, PDF/BINGO, captura contínua voz/OCR e encerramento audiovisual; consultar ESTUDIO_KIARA_3/CONTINUIDADE_4_1_0.md e RELATORIO_VALIDACAO_4_1_0.md antes de continuar. Captura e testes sintéticos não equivalem à homologação de live real no Windows/OBS.
+
+## Evoluir a base existente — orientação expressa do proprietário
+
+- A base de continuidade atual é a 4.1.0 publicada. Trabalhar sobre o código existente e seus dados; não reiniciar o projeto nem substituir a base por um protótipo de outra implementação a cada atualização.
+- Preservar as funções, telas e configurações que já funcionam. Mudar somente o necessário para corrigir um defeito comprovado, integrar uma funcionalidade pendente ou melhorar estabilidade/desempenho dentro do pedido do usuário.
+- Antes de editar, comparar a versão publicada com o código disponível e registrar os arquivos e comportamentos que a tarefa realmente precisa alterar. Depois, conferir o diff e explicar as mudanças concretas.
+- Um novo visual solicitado deve usar o núcleo existente de resultados, captura, palpites, agenda e persistência. Os modelos A e C devem ser opções de apresentação do mesmo programa; não criar núcleos independentes nem refazer recursos funcionais para implementá-los.
+- Alterar schema apenas com migração que preserve os registros. Não apagar banco, configurações, mídias ou modelos para fazer uma versão nova funcionar.
+- Executar verificações das funções afetadas e de continuidade: sete prêmios, conferência, modos de tela, temporização, alternâncias, palpites/BINGO, captura, áudio e atualização, conforme o alcance da mudança. Não encobrir falhas novas com mudanças de aparência.
+- Uma atualização corretiva pode conter apenas correções e estabilidade. A busca por novidades não autoriza reconstruções nem mudanças arbitrárias no que o usuário já utiliza.
+- Pasta separada de atualização serve para instalação reversível e preservação da versão anterior; não representa um novo projeto nem autoriza reescrever a aplicação.
