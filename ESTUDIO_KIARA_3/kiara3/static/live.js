@@ -19,7 +19,7 @@ function column(game,event,next){
  let label=status==='resultado'?'RESULTADO CONFERIDO':status==='provisorio'?'ANÚNCIO PROVISÓRIO':status==='conflito'?'FONTES EM CONFLITO':status==='cancelado'?'EXTRAÇÃO CANCELADA':status==='atrasado'?'RESULTADO ATRASADO':status==='publicacao_desligada'?'PUBLICAÇÃO DESLIGADA':'AGUARDANDO RESULTADO';
  let rows=[];
  for(let i=0;i<count;i++){
-  let confirmed=status==='resultado'&&i<5?event.verification.prizes[i]:null;
+  let confirmed=status==='resultado'?event.verification.prizes[i]:null;
   let provisional=['resultado','provisorio'].includes(status)?event?.provisional?.[i]?.value:null;
   let correction=event?.provisional_corrections?.find(c=>c.position===i+1);
   let value=confirmed||provisional;
@@ -56,7 +56,28 @@ function firstPrizeStrip(state){
  const n=e.verification.prizes[0],a=animal(n);
  return `<div class="studio-first-strip"><strong>1º PRÊMIO DO DIA</strong><span>${safe(names[e.game])} · ${safe(e.label)} · ${safe(fmtTime(e.draw_at))}</span><b>${safe(n)}</b><span>${safe(a.name.toUpperCase())} · GRUPO ${String(a.group).padStart(2,'0')}</span></div>`;
 }
+let bingoSeen=new Set(),bingoInitialized=false;
+function updateBingoSound(state){
+ const keys=new Set((state.palpites||[]).filter(b=>b.bingo).map(b=>b.event_id+':'+b.revision));
+ if(bingoInitialized&&!state.hold&&(state.screen_mode==='results'||state.screen_mode==='auto'&&state.presentation.phase==='resultados')&&[...keys].some(k=>!bingoSeen.has(k))){const audio=new Audio('/static/media/bingo.wav');audio.volume=.45;audio.play().catch(()=>{});}
+ for(const key of keys)bingoSeen.add(key);bingoInitialized=true;
+}
+function predictionStrip(state){
+ const batches=(state.palpites||[]).filter(b=>b.visible);
+ if(!batches.length)return null;
+ const b=batches[Math.floor(new Date(state.now).getTime()/10000)%batches.length];
+ const hits=b.items.filter(i=>i.bingo),items=hits.length?hits:b.items;
+ const item=items[Math.floor(new Date(state.now).getTime()/10000)%items.length];
+ if(!item)return null;
+ return `<div class="studio-first-strip studio-prediction-strip ${hits.length?'studio-bingo-strip':''}"><strong>${hits.length?'BINGO DA KIARA':'MEUS PALPITES'}</strong><span>${safe(names[b.game])} · ${safe(b.label)} · ${safe(fmtTime(b.draw_at))} · ${safe(new Date(b.draw_at).toLocaleDateString('pt-BR'))}</span><b>${safe(item.value)}</b><span>${safe(item.kind.toUpperCase())} · ${safe(item.status)}</span></div>`;
+}
+function closing(state,content){
+ if(content.querySelector('video'))return;
+ content.innerHTML='<div class="studio-waiting studio-closed"><video class="studio-closing-video" autoplay playsinline loop controls aria-label="Vinheta de encerramento com áudio"><source src="/static/media/encerramento.webm" type="video/webm"><source src="/static/media/encerramento.mp4" type="video/mp4"></video></div>';
+ const video=content.querySelector('video');if(video)video.play().catch(()=>{video.controls=true});
+}
 function render(state){
+ updateBingoSound(state);
  const presented=state.presentation,air=state.on_air||{},content=document.getElementById('live-content');
  document.getElementById('studio-title-band').textContent=presented.phase==='emergencia'?'PAUSA DE SEGURANÇA':state.screen_mode==='waiting'?'TRANSMISSÃO EM INSTANTES':'RESULTADOS DAS LOTERIAS';
  document.getElementById('live-date').textContent=fmtDate(state.now).toUpperCase();
@@ -69,7 +90,7 @@ function render(state){
  if(state.screen_mode==='closed'){
   badge.textContent='TRANSMISSÃO ENCERRADA';footer.textContent='Obrigada por participar!';
   document.getElementById('studio-title-band').textContent='ATÉ A PRÓXIMA LIVE';
-  content.innerHTML='<div class="studio-waiting studio-closed"><span class="studio-wait-icon">♡</span><h1>LIVE ENCERRADA</h1><p>Obrigada por acompanhar os Palpites Hoje da Kiara!</p><strong>Até a próxima! ♡</strong></div>';return;
+  closing(state,content);return;
  }
  if(state.screen_mode==='waiting'||(state.screen_mode==='auto'&&presented.phase==='espera')){
   document.getElementById('studio-title-band').textContent='AGUARDANDO RESULTADOS';
@@ -103,7 +124,7 @@ function render(state){
  const external=state.external_rankings?.[rankGame],local=state.top5?.[rankGame];
  const ranking=external?.status==='externo'?external:local?.status==='historico_local'?local:external;
  badge.textContent=`${games.map(g=>names[g]).join(' + ')} · ${state.focus_game==='auto'?'AUTO':'MANUAL'}`;
- content.innerHTML=`<div class="studio-results-with-strip"><div class="studio-results ${games.length===1?'individual-layout':''}">${games.map(g=>column(g,events[g],upcoming(state,g))).join('')}${rankingPanel(rankGame,ranking)}</div>${firstPrizeStrip(state)}</div>`;
+ content.innerHTML=`<div class="studio-results-with-strip"><div class="studio-results ${games.length===1?'individual-layout':''}">${games.map(g=>column(g,events[g],upcoming(state,g))).join('')}${rankingPanel(rankGame,ranking)}</div>${predictionStrip(state)&&Math.floor(new Date(state.now).getTime()/10000)%2?predictionStrip(state):firstPrizeStrip(state)}</div>`;
  footer.textContent='Datas e extrações indicadas · TOP 5 Rio/Look a cada 60 s · 1ºs prêmios de hoje a cada 10 s';
 }
 async function update(){

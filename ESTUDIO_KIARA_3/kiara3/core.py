@@ -36,12 +36,15 @@ def parse_time(value: str) -> datetime:
 def normalize_prizes(game: str, values: list[str]) -> tuple[str, ...]:
     if game not in GAMES:
         raise ValueError("Modalidade desconhecida")
-    if not isinstance(values, list) or len(values) != 5:
-        raise ValueError("Informe exatamente os cinco prêmios")
+    counts = {5} if game == "federal" else {5, 6, 7}
+    if not isinstance(values, list) or len(values) not in counts:
+        raise ValueError("Informe cinco bilhetes da Federal ou de cinco a sete prêmios Rio/Look")
     digits = 6 if game == "federal" else 4
     prizes = tuple(str(v).strip() for v in values)
-    if any(len(v) != digits or not v.isascii() or not v.isdigit() for v in prizes):
-        raise ValueError(f"Cada prêmio deve ter exatamente {digits} algarismos")
+    for position, value in enumerate(prizes, 1):
+        widths = {3, 4} if game != "federal" and position == 7 else {digits}
+        if len(value) not in widths or not value.isascii() or not value.isdigit():
+            raise ValueError("Federal: seis algarismos; Rio/Look: quatro, ou três no 7º (centena)")
     return prizes
 
 
@@ -52,18 +55,35 @@ def animal(number: str) -> dict:
 
 
 def reconcile(observations: list[dict]) -> dict:
-    """Toda divergência bloqueia; duas origens distintas e concordantes liberam."""
+    """Confere cada posição, sem confundir ausência histórica com divergência.
+
+    Só libera um prefixo de pelo menos cinco posições, cada uma com duas
+    origens. Uma divergência em qualquer posição observada bloqueia o quadro.
+    """
     if not observations:
         return {"status": "aguardando", "prizes": None, "sources": []}
     sources = {row["source_id"] for row in observations}
-    results = {tuple(row["prizes"]) for row in observations}
-    if len(results) > 1:
-        return {"status": "conflito", "prizes": None, "sources": sorted(sources)}
-    if len(sources) < 2:
-        return {"status": "pendente", "prizes": None, "sources": sorted(sources)}
+    positions = []
+    confirmed = []
+    conflict = False
+    for index in range(max(len(row["prizes"]) for row in observations)):
+        rows = [row for row in observations if len(row["prizes"]) > index]
+        values = {row["prizes"][index] for row in rows}
+        origins = sorted({row["source_id"] for row in rows})
+        status = "conflito" if len(values) > 1 else "confirmado" if len(origins) >= 2 else "pendente"
+        value = next(iter(values)) if status == "confirmado" else None
+        positions.append({"position": index + 1, "status": status, "value": value, "sources": origins})
+        conflict |= status == "conflito"
+        if status == "confirmado" and len(confirmed) == index:
+            confirmed.append(value)
+    result = {"prizes": None, "sources": sorted(sources), "positions": positions, "confirmed_count": 0}
+    if conflict:
+        return {**result, "status": "conflito"}
+    if len(confirmed) < 5:
+        return {**result, "status": "pendente"}
     methods = {row.get("method", "manual") for row in observations}
     status = "confirmado_automatico" if methods == {"automatico"} else "confirmado_manual"
-    return {"status": status, "prizes": list(next(iter(results))), "sources": sorted(sources)}
+    return {**result, "status": status, "prizes": confirmed, "confirmed_count": len(confirmed)}
 
 
 def presentation(events: list[dict], now: datetime, publishing: bool, hold: bool) -> dict:

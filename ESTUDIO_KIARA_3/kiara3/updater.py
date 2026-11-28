@@ -23,7 +23,7 @@ MAX_ZIP = 32 * 1024 * 1024
 MAX_UNPACKED = 160 * 1024 * 1024
 REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}\Z")
 HEX_RE = re.compile(r"[0-9a-f]{64}\Z")
-KEEP = ("dados", "kiara3/static/assets", "config.json")  # preferências e artes preservadas
+KEEP = ("dados", "kiara3/static/assets", "config.json", "modelos")  # preferências e artes preservadas
 
 
 class UpdateError(Exception):

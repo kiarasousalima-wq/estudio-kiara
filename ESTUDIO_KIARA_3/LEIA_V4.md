@@ -1,20 +1,29 @@
-# Palpites Hoje da Kiara 4.0.2 — correção das telas
+# Palpites Hoje da Kiara 4.1.0
 
-Esta entrega corrige a apresentação. O projeto completo ainda tem pendências no relatório AUDITORIA_FUNCIONALIDADES_4_0_2.md.
+Leia CONTINUIDADE_4_1_0.md para mudanças e limitações verificadas.
 
-- Automático: resultados abrem 10 minutos antes e retornam à espera 20 minutos após confirmação. Sem confirmação, a janela de diagnóstico termina 90 minutos após o horário previsto. Outras extrações simultâneas podem manter resultados na tela.
-- Esperar: tela de espera imediata. Resultados: mostra publicações anteriores inclusive sem resultado hoje; histórico gira a cada 15 segundos, pausando durante apuração pendente. Encerrada: chamada de encerramento com efeito visual; sem vinheta de vídeo/áudio.
-- Alternar: composição pela agenda; Rio e Look: individuais; Federal: Federal + Look. A seleção da composição não troca o modo da tela: escolha Resultados para manter resultados fora da janela automática.
-- TOP 5 Rio/Look alterna a cada 60 segundos independentemente da composição. Ranking por horário ainda não está integrado.
-- Faixa 1º PRÊMIO DO DIA alterna a cada 10 segundos entre publicações de hoje. Na ausência, mostra aviso sem criar dados.
-- Identificação da extração e horário no cabeçalho. Cores rosa vivo, lilás e dourado.
+## Atualizar sem perder dados
 
-## Instalar
+Feche o programa e execute ATUALIZAR_KIARA_3.bat na pasta atual. Depois abra INICIAR_KIARA_3.bat na NOVA pasta ESTUDIO_KIARA_3_V5. O nome técnico V5 é a sequência do atualizador; a versão é 4.1.0. Banco, configuração, artes e modelos locais são preservados. Feche a instância antiga antes de iniciar a nova.
 
-Para preservar sua instalação, feche o programa e use ATUALIZAR_KIARA_3.bat na pasta atual. Depois abra INICIAR_KIARA_3.bat na NOVA pasta ESTUDIO_KIARA_3_V4. Essa identificação técnica da pasta é a sequência do atualizador; a versão do programa é 4.0.2. Dados, configuração e artes existentes são copiados.
+Instalação nova: extraia o pacote completo em pasta separada e abra INICIAR_KIARA_3.bat. Na primeira abertura poderá ser instalado o leitor PDF pypdf.
 
-Para instalação nova, extraia o pacote completo em pasta separada e execute INICIAR_KIARA_3.bat. Painel: http://127.0.0.1:8790/painel. OBS: http://127.0.0.1:8790/live?v=4.0.2, 1920 × 1080. Feche a instância antiga antes de abrir a nova; duas instâncias na mesma porta não funcionam.
+Painel: http://127.0.0.1:8790/painel. OBS: http://127.0.0.1:8790/live?v=4.1.0, 1920 × 1080.
 
-## Validação e limites
+## Sete prêmios
 
-Testes locais Python, regras JavaScript e cliques em Chromium com dados isolados de ensaio. Nenhum teste foi executado no Windows do usuário ou em OBS real nesta etapa. A captura autônoma de voz/OCR, PDF/BINGO, editor visual, música e animações naturais ainda precisam integração/homologação. A Federal continua dependendo de segunda confirmação manual. As fontes atuais Rio/Look confirmam cinco posições; sexto e sétimo continuam provisórios quando inseridos pelo operador.
+Rio e Look consultam dois portais e conferem cada posição. O sétimo pode vir com três dígitos; isso é a centena publicada e não deve receber zero inventado. Se faltarem posições nas fontes ou houver conflito, o programa indica o estado em vez de criar números. Uma captura de voz/OCR pode antecipar posições como PROVISÓRIO; os sites confirmam/corrigem depois.
+
+## Palpites e BINGO
+
+Na aba Palpites e captura, escolha a extração, importe PDF de texto ou cole suas análises, leia e revise. Clique Registrar palpites revisados. A conferência subsequente é automática. Marque Mostrar meus palpites para exibir na transmissão. O BINGO usa resultados confirmados/publicados e exige presença no primeiro prêmio; não acerta retroativamente palpites registrados depois. PDF escaneado sem camada de texto ainda não é lido por este importador. Grupos em duplas/ternos não são tratados como dezenas.
+
+## Captura autônoma por voz/OCR
+
+Execute INSTALAR_CAPTURA.bat para dependências/OCR, ou INSTALAR_CAPTURA.bat voz para baixar também o modelo local. Na mesma aba, selecione uma extração vigente de hoje, identifique a origem e use Compartilhar aba/janela. Habilite áudio da aba no seletor do navegador para usar voz. Ajuste o recorte percentual para a área dos números. Depois de iniciada, a captura processa trechos/quadros continuamente e pode seguir a próxima extração da mesma modalidade no mesmo dia. A confirmação dos sites permanece independente.
+
+A leitura exige posição explícita e quantidade de dígitos válida; leituras ambíguas são recusadas. Ela não adivinha números nem a loteria pelo contexto. Esta é integração experimental: testar seu canal/fonte em ensaio antes do uso real. A seleção da aba e permissão do sistema não podem ser feitas silenciosamente pelo programa. A captura para se fechar o painel; o coletor dos sites continua no servidor.
+
+## Encerramento
+
+Em Ao vivo, escolha Encerrada. A vinheta tem vídeo e trilha original em loop. Se o navegador bloquear áudio automático, use o controle de reprodução; no OBS habilite o áudio da fonte Navegador. Evite abrir a mesma live com som em duas fontes. O toque de BINGO também depende da permissão de áudio. A personagem ainda não possui animação facial natural.

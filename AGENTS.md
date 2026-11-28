@@ -21,3 +21,7 @@ Estas orientações registram as solicitações do proprietário para o trabalho
 ## Conexão com o ChatGPT
 
 O plugin GitHub permite consultar e alterar este repositório durante sessões autorizadas. O programa consulta o canal de versões pelo atualizador. Essa ligação não é acesso remoto ao Windows, não executa o ChatGPT continuamente e não gera versões novas sem trabalho de desenvolvimento e validação.
+
+## Prioridades permanentes para novas versões
+
+Priorizar funcionalidades ainda ausentes e reduzir preenchimento manual. Uma versão deve trazer melhorias verificáveis; documentar a diferença em relação à anterior. Na 4.1.0 foram integrados sete prêmios por posição, PDF/BINGO, captura contínua voz/OCR e encerramento audiovisual; consultar ESTUDIO_KIARA_3/CONTINUIDADE_4_1_0.md e RELATORIO_VALIDACAO_4_1_0.md antes de continuar. Captura e testes sintéticos não equivalem à homologação de live real no Windows/OBS.

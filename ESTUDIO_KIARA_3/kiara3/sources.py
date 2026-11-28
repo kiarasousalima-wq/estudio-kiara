@@ -8,12 +8,13 @@ from __future__ import annotations
 import json
 import re
 import threading
+from html import unescape
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-from .core import TZ, parse_time
+from .core import TZ, normalize_prizes, parse_time
 
 BUILTINS = {
     "bichocerto": {
@@ -45,6 +46,16 @@ class ResultPending(ValueError):
     """A fonte respondeu, mas ainda não publicou esta extração."""
 
 
+def _row_text(markup: str) -> str:
+    return " ".join(unescape(re.sub(r"<[^>]*>", " ", markup)).split())
+
+
+def _ordered_prizes(values: dict[int, str], game: str, source: str) -> list[str]:
+    if not values or sorted(values) != list(range(1, max(values) + 1)) or max(values) < 5:
+        raise ValueError(f"{source} não forneceu cinco prêmios completos em posições seguras")
+    return list(normalize_prizes(game, [values[position] for position in sorted(values)]))
+
+
 def parse_bichocerto(page: str, game: str, draw_at: str) -> list[str]:
     draw = parse_time(draw_at)
     if game not in SLOTS or SLOTS[game].get(draw.hour) != draw.minute:
@@ -58,10 +69,30 @@ def parse_bichocerto(page: str, game: str, draw_at: str) -> list[str]:
         title = re.search(r'card-title p-0 text-light">Resultado ([^<]+)</h5>', segment)
         found_date = re.search(r'<p class="text-light small mb-0">(\d{2}/\d{2}/\d{4})', segment)
         if title and found_date and title.group(1).strip() == expected and found_date.group(1) == date:
-            values = re.findall(r'consulta/milhar/\?m=(\d{4})', segment)[:5]
-            if len(values) != 5:
-                raise ValueError("Bicho Certo não forneceu cinco prêmios completos")
-            return values
+            table = re.search(r'<table\b[^>]*>(.*?)</table>', segment, re.S)
+            if not table:
+                raise ValueError("Tabela do Bicho Certo ausente")
+            values = {}
+            for attrs, body in re.findall(r'<tr\b([^>]*)>(.*?)</tr>', table.group(1), re.S):
+                # O mesmo HTML traz outra extração de 10 posições, inclusive
+                # outros 6º/7º. O quadro p7 usa soma e centena publicadas.
+                if re.search(r'\bid=["\'][^"\']*-p10_\d+["\']', attrs):
+                    continue
+                cells = re.findall(r'<td\b[^>]*>(.*?)</td>', body, re.S)
+                label = re.fullmatch(r'([1-7])[º°]', _row_text(cells[0])) if cells else None
+                if not label:
+                    continue
+                position = int(label.group(1))
+                links = re.findall(r'consulta/(milhar|centena)/\?[mc]=(\d+)(?=[&"\'])', body)
+                if len(links) != 1 or position in values:
+                    raise ValueError("Posição ambígua ou repetida no Bicho Certo")
+                kind, value = links[0]
+                if kind == "centena" and position != 7:
+                    raise ValueError("Centena fora do 7º prêmio no Bicho Certo")
+                if (kind == "centena" and len(value) != 3) or (kind == "milhar" and len(value) != 4):
+                    raise ValueError("Formato de prêmio inválido no Bicho Certo")
+                values[position] = value
+            return _ordered_prizes(values, game, "Bicho Certo")
     raise ResultPending("Extração ainda não publicada no Bicho Certo para essa data e horário")
 
 
@@ -86,10 +117,26 @@ def parse_bicholoterias(page: str, game: str, draw_at: str) -> list[str]:
         end = page.find("</section>", match.end())
         if end < 0:
             continue
-        values = re.findall(r'<td class="milhar">(\d{4})</td>', page[match.end():end])[:5]
-        if len(values) != 5:
-            raise ValueError("Bicho Loterias não forneceu cinco prêmios completos")
-        return values
+        values = {}
+        for body in re.findall(r'<tr\b[^>]*>(.*?)</tr>', page[match.end():end], re.S):
+            label = re.search(r'<td\b[^>]*class="premio"[^>]*>(.*?)</td>', body, re.S)
+            number = re.search(r'<td\b[^>]*class="milhar"[^>]*>(.*?)</td>', body, re.S)
+            position = re.fullmatch(r'([1-7])[º°]', _row_text(label.group(1))) if label else None
+            if not position:
+                continue
+            index = int(position.group(1))
+            value = _row_text(number.group(1)) if number else ""
+            if index in values:
+                raise ValueError("Posição repetida no Bicho Loterias")
+            # O site exibe a soma completa (ex.: 33239) no 6º. A
+            # milhar publicada pelo Bicho Certo é 3239. Nunca calcular
+            # prêmios a partir dos anteriores nem truncar sem esse rótulo.
+            if index == 6 and len(value) == 5 and value.isascii() and value.isdigit():
+                if not re.search(r'\bSoma\b', _row_text(body), re.I):
+                    raise ValueError("6º de cinco algarismos sem rótulo Soma")
+                value = value[-4:]
+            values[index] = value
+        return _ordered_prizes(values, game, "Bicho Loterias")
     raise ResultPending("Extração ainda não publicada no Bicho Loterias para essa data e horário")
 
 
@@ -251,8 +298,9 @@ class Poller:
                                 prizes = data["prizes"]
                             verification = self.store.add_observation(event["id"], sid, "automatico", prizes)
                             self._set_health(sid, event["id"], "ok", now, verification=verification["status"])
-                            if verification["status"].startswith("confirmado"):
-                                self.store.sync_publications()
+                            # A mesma passagem deve retirar uma publicação
+                            # quando uma fonte muda qualquer posição, inclusive 6/7.
+                            self.store.sync_publications()
                         except ResultPending as exc:
                             self._set_health(sid, event["id"], "aguardando", now, detail=str(exc))
                         except Exception as exc:

@@ -25,7 +25,9 @@ def program_files(root: Path):
             continue
         if len(rel.parts) == 1:
             allowed = rel.suffix.lower() in {".py", ".bat", ".sh"} or rel.name in {
-                "VERSAO3.json", "config.json", "requirements-obs.txt"}
+                "VERSAO3.json", "config.json", "requirements-obs.txt", "requirements-capture.txt", "requirements-core.txt"}
+        elif rel.as_posix() in {"kiara3/static/media/encerramento.webm", "kiara3/static/media/encerramento.mp4", "kiara3/static/media/bingo.wav"}:
+            allowed = True
         elif rel.parts[0] == "kiara3":
             allowed = rel.suffix.lower() in {".py", ".html", ".js", ".css"}
         elif rel.parts[0] == "ferramentas":

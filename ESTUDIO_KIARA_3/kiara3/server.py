@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import mimetypes
 import os
@@ -21,6 +22,8 @@ from .obs import OBS
 from .sources import Poller, upgrade_default_sources
 from .stats import StatsFeed
 from .storage import Store
+from .predictions import Predictions, extract_pdf, parse_text
+from .capture import capture_status, decode_payload, process_capture
 from . import __version__
 
 ROOT = Path(__file__).resolve().parent
@@ -47,6 +50,7 @@ class KiaraServer(ThreadingHTTPServer):
     def __init__(self, address, store, config, config_path=None):
         super().__init__(address, Handler)
         self.store = store
+        self.predictions = Predictions(store)
         self.token = secrets.token_urlsafe(32)
         self.config = config
         self.config_path = Path(config_path) if config_path else None
@@ -135,7 +139,8 @@ class KiaraServer(ThreadingHTTPServer):
             self.stop_event.wait(2)
 
     def server_close(self):
-        self.stop_event.set()
+        if hasattr(self, "stop_event"):
+            self.stop_event.set()
         super().server_close()
 
 
@@ -188,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
         if game and (not ranking or ranking["status"] != "externo"):
             local = store.top5(game)
             ranking = local if local["status"] == "historico_local" else ranking
-        return {"version": __version__, "now": now.isoformat(timespec="seconds"),
+        return {"palpites": self.server.predictions.status(public=True), "version": __version__, "now": now.isoformat(timespec="seconds"),
                 "publishing": publishing, "hold": hold,
                 "presentation": presented, "on_air": {**selected, "ranking": ranking},
                 "focus_game": store.focus_game(),
@@ -217,6 +222,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, dict(info, installed=__version__))
             except Exception as exc:
                 return self._json(200, {"error": str(exc)[:160], "installed": __version__})
+        if path == "/api/capture/status":
+            return self._json(200, capture_status())
+        if path == "/api/palpites":
+            return self._json(200, {"items": self.server.predictions.status()})
         if path == "/api/audit":
             return self._json(200, {"items": self.server.store.audit()})
         if path == "/api/publications":
@@ -251,12 +260,28 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(415, {"error": "Envie JSON"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 8192:
+            limit = 12 * 1024 * 1024 if path in {"/api/palpites/parse", "/api/capture"} else 65536
+            if not 0 < size <= limit:
                 raise ValueError("Tamanho da solicitação inválido")
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Objeto JSON esperado")
-            if path == "/api/events":
+            if path == "/api/capture":
+                out=process_capture(self.server.store,data.get("event_id"),data.get("kind"),decode_payload(data.get("payload")),data.get("source"))
+            elif path == "/api/palpites/parse":
+                if data.get("pdf"):
+                    try:raw=base64.b64decode(data["pdf"],validate=True)
+                    except Exception:raise ValueError("PDF inválido")
+                    out={"items":extract_pdf(raw),"requires_review":True}
+                else:
+                    text=data.get("text","")
+                    if not isinstance(text,str) or len(text)>100000:raise ValueError("Texto muito grande")
+                    out={"items":parse_text(text),"requires_review":True}
+            elif path == "/api/palpites/save":
+                out=self.server.predictions.save(data.get("event_id"),data.get("items"),data.get("visible",True))
+            elif path == "/api/palpites/visibility":
+                out=self.server.predictions.visibility(data.get("event_id"),data.get("visible"))
+            elif path == "/api/events":
                 out = {"id": self.server.store.add_event(data.get("game"), data.get("draw_at"), data.get("label"))}
             elif path == "/api/events/cancel":
                 self.server.store.set_event_canceled(data.get("event_id"), data.get("canceled"), data.get("reason"))
@@ -333,7 +358,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Palpites Hoje da Kiara 4.0")
+    parser = argparse.ArgumentParser(description=f"Palpites Hoje da Kiara {__version__}")
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--data", type=Path, default=Path(__file__).resolve().parents[1] / "dados")
     args = parser.parse_args(argv)
@@ -357,7 +382,7 @@ def main(argv=None):
     store = Store(args.data / "kiara.sqlite3")
     server = KiaraServer(("127.0.0.1", args.port), store, config, config_path)
     server.start_poller()
-    print(f"Palpites Hoje da Kiara 4.0: http://127.0.0.1:{args.port}/painel")
+    print(f"Palpites Hoje da Kiara {__version__}: http://127.0.0.1:{args.port}/painel")
     print(f"Fonte OBS (1920x1080): http://127.0.0.1:{args.port}/live")
     try:
         server.serve_forever(poll_interval=0.5)

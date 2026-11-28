@@ -16,6 +16,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Conferir integridade do programa
         run: python ci/verify_release3.py
+      - name: Testar programa e telas
+        working-directory: ESTUDIO_KIARA_3
+        run: |
+          python -m pip install pypdf Pillow reportlab
+          python -m unittest discover -s tests -q
+          node tests/test_live_screens.cjs
       - name: Publicar pacote de atualização
         env:
           GH_TOKEN: ${{ github.token }}
@@ -27,6 +33,4 @@ jobs:
             echo "Release $tag já existe."
             exit 0
           fi
-          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Palpites Hoje da Kiara 4.0.2" --notes "Atualização V4.0.2: telas individuais Rio/Look, Federal + Look, rotação do TOP 5 e primeiros prêmios, janela automática e Encerrada. Arquivos pessoais e artes não estão incluídos."
-
-# Preserva CRLF dos inicializadores Windows no manifesto.
+          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Palpites Hoje da Kiara 4.1.0" --notes "Atualização V4.1.0: sete prêmios com conferência por posição, palpites PDF/BINGO, captura local voz/OCR e encerramento audiovisual original. Arquivos pessoais e artes não estão incluídos."

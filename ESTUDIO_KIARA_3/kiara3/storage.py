@@ -199,17 +199,18 @@ class Store:
                                        (event_id, source_id)).fetchone()
             if previous and previous["method"] == method and json.loads(previous["prizes"]) == list(prizes):
                 return reconcile(self._observations(event_id))
+            before_verification = reconcile(self._observations(event_id))
             self.db.execute("INSERT INTO observations VALUES (?,?,?,?,?) ON CONFLICT(event_id,source_id) "
                             "DO UPDATE SET method=excluded.method, prizes=excluded.prizes, observed_at=excluded.observed_at",
                             (event_id, source_id, method, json.dumps(prizes), self._now()))
             observations = self._observations(event_id)
             verification = reconcile(observations)
             if verification["status"].startswith("confirmado"):
-                if not row["confirmed_at"]:
+                if before_verification["prizes"] != verification["prizes"]:
                     provisional = self._provisional(event_id, row["game"])
                     corrections = [{"position": i + 1, "before": item["value"],
                                     "after": verification["prizes"][i]}
-                                   for i, item in enumerate(provisional[:5])
+                                   for i, item in enumerate(provisional[:len(verification["prizes"])])
                                    if item and item["value"] != verification["prizes"][i]]
                     if corrections:
                         self._audit("provisorio_corrigido_pelas_fontes",
@@ -240,13 +241,16 @@ class Store:
                 raise ValueError("A Federal usa até cinco posições; Rio/Look até sete")
             if row["canceled_at"]:
                 raise ValueError("Extração cancelada")
-            if row["confirmed_at"]:
+            verified = reconcile(self._observations(event_id))
+            if position <= len(verified["prizes"] or []):
                 raise ValueError("Resultado já confirmado; use a conferência das fontes")
             now = datetime.now(TZ)
             draw = parse_time(row["draw_at"])
             if not draw - timedelta(minutes=10) <= now < draw + timedelta(minutes=90):
                 raise ValueError("Prêmio provisório fora da janela da extração")
-            prize = normalize_prizes(row["game"], [value] * 5)[0]
+            candidate = ["000000" if row["game"] == "federal" else "0000"] * max(5, position)
+            candidate[position - 1] = value
+            prize = normalize_prizes(row["game"], candidate)[position - 1]
             previous = self.db.execute("SELECT value, source FROM provisional_prizes "
                                        "WHERE event_id=? AND position=?", (event_id, position)).fetchone()
             if previous and previous["value"] == prize and previous["source"] == source:
@@ -275,7 +279,8 @@ class Store:
             event = self.db.execute("SELECT confirmed_at FROM events WHERE id=?", (event_id,)).fetchone()
             if not event:
                 raise ValueError("Extração não encontrada")
-            if event["confirmed_at"]:
+            verified = reconcile(self._observations(event_id))
+            if position <= len(verified["prizes"] or []):
                 raise ValueError("Resultado já confirmado; preserve o histórico da correção")
             previous = self.db.execute("SELECT value, source FROM provisional_prizes "
                                        "WHERE event_id=? AND position=?", (event_id, position)).fetchone()
@@ -304,7 +309,7 @@ class Store:
                 confirmed = item["verification"]["prizes"]
                 item["provisional_corrections"] = (
                     [{"position": i + 1, "before": provisional["value"], "after": confirmed[i]}
-                     for i, provisional in enumerate(item["provisional"][:5])
+                     for i, provisional in enumerate(item["provisional"][:len(confirmed or [])])
                      if provisional and provisional["value"] != confirmed[i]] if confirmed else [])
                 latest = publications.get(item["id"])
                 item["publication"] = ({"action": latest["action"], "at": latest["at"],

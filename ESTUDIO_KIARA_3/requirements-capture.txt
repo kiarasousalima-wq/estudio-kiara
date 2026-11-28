@@ -1,0 +1,5 @@
+# Optional local OCR + voice. Runtime never downloads a model automatically.
+Pillow>=10.4,<13
+faster-whisper>=1.1,<2
+# faster-whisper currently calls metadata_errors removed by PyAV 17+.
+av>=11,<17
