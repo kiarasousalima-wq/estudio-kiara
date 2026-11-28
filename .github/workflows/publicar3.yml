@@ -1,0 +1,30 @@
+name: Publicar Palpites Hoje da Kiara 4.0
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'publicacao3/LATEST3.json'
+      - 'publicacao3/ESTUDIO_KIARA_3_V*.zip'
+      - '.github/workflows/publicar3.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir integridade do programa
+        run: python ci/verify_release3.py
+      - name: Publicar pacote de atualização
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          seq=$(python -c "import json;print(json.load(open('publicacao3/LATEST3.json'))['sequence'])")
+          tag="kiara3-v${seq}"
+          archive="publicacao3/ESTUDIO_KIARA_3_V${seq}.zip"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag já existe."
+            exit 0
+          fi
+          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Palpites Hoje da Kiara 4.0" --notes "Atualização V4 da base 3.0.6. Arquivos pessoais e artes não estão incluídos."

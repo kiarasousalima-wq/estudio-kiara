@@ -1,0 +1,370 @@
+"""Servidor local único do Estúdio Kiara 3.0."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import os
+import secrets
+import tempfile
+import threading
+from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+from .backup import make_backup
+from .core import TZ, historical_results, on_air, parse_time, presentation
+from .calendar import expand_calendar, reference_agenda, upgrade_reference_agenda
+from .obs import OBS
+from .sources import Poller, upgrade_default_sources
+from .stats import StatsFeed
+from .storage import Store
+from . import __version__
+
+ROOT = Path(__file__).resolve().parent
+STATIC = ROOT / "static"
+
+
+def persist_config(path, config):
+    fd, temp_path = tempfile.mkstemp(prefix="kiara-config-", suffix=".json", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(config, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_path, path)
+    finally:
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
+
+
+class KiaraServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+    def __init__(self, address, store, config, config_path=None):
+        super().__init__(address, Handler)
+        self.store = store
+        self.token = secrets.token_urlsafe(32)
+        self.config = config
+        self.config_path = Path(config_path) if config_path else None
+        self.poller = Poller(store, config.get("sources", []))
+        self.stats = StatsFeed()
+        self.obs = OBS(config.get("obs", {}))
+        self.stop_event = threading.Event()
+        self.obs_sync_status = {"status": "desativado"}
+        self.obs_manual_scene = None
+        self.coordinator_status = {"status": "iniciando"}
+        self.backup_status = {"status": "aguardando"}
+        self.backup_dir = Path(store.path).parent / "backups"
+
+    def save_agenda(self, agenda):
+        today = datetime.now(TZ).date()
+        desired = expand_calendar(agenda, today)
+        updated = {**self.config, "agenda": agenda, "schedule_initialized": True, "schedule_revision": 2}
+        if self.config_path:
+            persist_config(self.config_path, updated)
+        self.config = updated
+        self.store.sync_calendar(desired, today)
+        self.store.sync_publications()
+
+    def start_poller(self):
+        threading.Thread(target=self._coordinate, daemon=True).start()
+        if self.poller.sources:
+            threading.Thread(target=self.poller.run, args=(self.stop_event,), daemon=True).start()
+        threading.Thread(target=self.stats.run, args=(self.stop_event,), daemon=True).start()
+        threading.Thread(target=self._backup_loop, daemon=True).start()
+        scene_map = self.config.get("obs", {}).get("scene_map", {})
+        if any(scene_map.values()):
+            threading.Thread(target=self._sync_scenes, daemon=True).start()
+
+    def _coordinate(self):
+        last_calendar_day = None
+        while not self.stop_event.is_set():
+            try:
+                today = datetime.now(TZ).date()
+                if today != last_calendar_day:
+                    desired = expand_calendar(self.config.get("agenda", {}), today)
+                    self.store.sync_calendar(desired, today)
+                    last_calendar_day = today
+                self.store.sync_publications()
+                self.coordinator_status = {"status": "ok"}
+            except Exception as exc:
+                self.coordinator_status = {"status": "falha", "detail": str(exc)[:160]}
+            self.stop_event.wait(1)
+
+    def _backup_loop(self):
+        cfg = self.config.get("backup", {})
+        hours = max(0.01, float(cfg.get("hours", 6)))
+        keep = int(cfg.get("keep", 14))
+        while not self.stop_event.is_set():
+            try:
+                path = make_backup(self.store, self.backup_dir, keep)
+                self.backup_status = {"status": "ok", "file": path.name,
+                                      "at": datetime.now(TZ).isoformat(timespec="seconds")}
+            except Exception as exc:
+                self.backup_status = {"status": "falha", "detail": str(exc)[:160]}
+            self.stop_event.wait(hours * 3600)
+
+    def _sync_scenes(self):
+        last_phase = None
+        scene_map = self.config["obs"]["scene_map"]
+        while not self.stop_event.is_set():
+            if self.obs_manual_scene:
+                last_phase = None
+                self.stop_event.wait(2)
+                continue
+            events = self.store.events(limit=None)
+            now = datetime.now(TZ)
+            presented = presentation(events, now, self.store.setting("publishing"), self.store.setting("hold"))
+            selected = on_air(presented, now, self.store.focus_game())
+            screen_mode = self.store.screen_mode()
+            phase = "emergencia" if presented["phase"] == "emergencia" else (
+                "espera" if screen_mode == "waiting" else "resultados" if screen_mode == "results" else
+                "resultados" if any(e["display"] in {"resultado", "provisorio"} for e in selected["events"]) else "espera")
+            name = scene_map.get(phase)
+            if name and phase != last_phase:
+                try:
+                    self.obs.scene(name)
+                    last_phase = phase
+                    self.obs_sync_status = {"status": "ok", "phase": phase, "scene": name}
+                except Exception as exc:
+                    self.obs_sync_status = {"status": "falha", "phase": phase, "detail": str(exc)[:160]}
+            self.stop_event.wait(2)
+
+    def server_close(self):
+        self.stop_event.set()
+        super().server_close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: KiaraServer
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _json(self, status, data):
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _file(self, path, replace_token=False):
+        if not path.is_file() or not path.resolve().is_relative_to(STATIC.resolve()):
+            return self._json(404, {"error": "Arquivo não encontrado"})
+        body = path.read_bytes()
+        if replace_token:
+            body = body.replace(b"__KIARA_TOKEN__", self.server.token.encode())
+        self.send_response(200)
+        self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+        self.send_header("Cache-Control", "no-store" if replace_token else "public, max-age=3600")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _state(self):
+        store = self.server.store
+        events = store.events(limit=None)
+        publishing, hold = store.setting("publishing"), store.setting("hold")
+        now = datetime.now(TZ)
+        panel_events = sorted(events, key=lambda event: (
+            0 if parse_time(event["draw_at"]) >= now - timedelta(minutes=90) else 1,
+            abs((parse_time(event["draw_at"]) - now).total_seconds())))[:100]
+        presented = presentation(events, now, publishing, hold)
+        selected = on_air(presented, now, store.focus_game())
+        history = historical_results(events, publishing) if not hold else []
+        external = self.server.stats.status()
+        game = selected["game"]
+        ranking = external.get(game) if game else None
+        if game and (not ranking or ranking["status"] != "externo"):
+            local = store.top5(game)
+            ranking = local if local["status"] == "historico_local" else ranking
+        return {"version": __version__, "now": now.isoformat(timespec="seconds"),
+                "publishing": publishing, "hold": hold,
+                "presentation": presented, "on_air": {**selected, "ranking": ranking},
+                "focus_game": store.focus_game(),
+                "screen_mode": store.screen_mode(), "historical_results": history,
+                "events": panel_events, "sources": self.server.poller.status(),
+                "agenda": self.server.config.get("agenda", {}),
+                "schedule_source": self.server.config.get("schedule_source", "Agenda cadastrada pelo operador"),
+                "poll_cycle_seconds": self.server.poller.last_cycle_seconds,
+                "external_rankings": external,
+                "coordinator": self.server.coordinator_status,
+                "backup": self.server.backup_status,
+                "obs_sync": self.server.obs_sync_status,
+                "obs_manual_scene": self.server.obs_manual_scene,
+                "top5": {game: store.top5(game) for game in ("rio", "look", "federal")}}
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path == "/healthz":
+            return self._json(200, {"ok": True, "version": __version__})
+        if path == "/api/state":
+            return self._json(200, self._state())
+        if path == "/api/update":
+            try:
+                from . import updater
+                info = updater.check(Path(__file__).resolve().parent.parent)
+                return self._json(200, dict(info, installed=__version__))
+            except Exception as exc:
+                return self._json(200, {"error": str(exc)[:160], "installed": __version__})
+        if path == "/api/audit":
+            return self._json(200, {"items": self.server.store.audit()})
+        if path == "/api/publications":
+            return self._json(200, {"items": self.server.store.publications()})
+        if path == "/api/metrics":
+            return self._json(200, self.server.store.metrics())
+        if path == "/api/calendar":
+            return self._json(200, {"agenda": self.server.config.get("agenda", {}),
+                                    "status": self.server.coordinator_status})
+        if path == "/api/obs":
+            try:
+                return self._json(200, self.server.obs.status())
+            except Exception as exc:
+                return self._json(200, {"connected": False, "error": str(exc)})
+        if path in ("/", "/painel"):
+            return self._file(STATIC / "painel.html", replace_token=True)
+        if path in ("/live", "/live.html"):
+            return self._file(STATIC / "live.html")
+        if path.startswith("/static/"):
+            return self._file(STATIC / path.removeprefix("/static/"))
+        return self._json(404, {"error": "Página não encontrada"})
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        origin = self.headers.get("Origin")
+        port = self.server.server_port
+        if origin and origin not in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
+            return self._json(403, {"error": "Origem inválida"})
+        if self.headers.get("X-Kiara-Token") != self.server.token:
+            return self._json(403, {"error": "Abra o painel local para operar"})
+        if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            return self._json(415, {"error": "Envie JSON"})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 8192:
+                raise ValueError("Tamanho da solicitação inválido")
+            data = json.loads(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise ValueError("Objeto JSON esperado")
+            if path == "/api/events":
+                out = {"id": self.server.store.add_event(data.get("game"), data.get("draw_at"), data.get("label"))}
+            elif path == "/api/events/cancel":
+                self.server.store.set_event_canceled(data.get("event_id"), data.get("canceled"), data.get("reason"))
+                out = {"ok": True}
+            elif path == "/api/calendar/weekly":
+                agenda = {k: list(self.server.config.get("agenda", {}).get(k, []))
+                          for k in ("weekly", "exceptions", "extra")}
+                agenda["weekly"].append({"game": data.get("game"), "label": data.get("label"),
+                                         "time": data.get("time"), "weekdays": data.get("weekdays")})
+                self.server.save_agenda(agenda)
+                out = {"ok": True}
+            elif path == "/api/calendar/exception":
+                agenda = {k: list(self.server.config.get("agenda", {}).get(k, []))
+                          for k in ("weekly", "exceptions", "extra")}
+                agenda["exceptions"].append({"date": data.get("date"), "game": data.get("game", "all"),
+                                              "action": "skip"})
+                self.server.save_agenda(agenda)
+                out = {"ok": True}
+            elif path == "/api/calendar/remove":
+                kind, index = data.get("kind"), data.get("index")
+                if kind not in {"weekly", "exceptions"} or type(index) is not int:
+                    raise ValueError("Item de agenda inválido")
+                agenda = {k: list(self.server.config.get("agenda", {}).get(k, []))
+                          for k in ("weekly", "exceptions", "extra")}
+                if index < 0 or index >= len(agenda[kind]):
+                    raise ValueError("Item de agenda não encontrado")
+                agenda[kind].pop(index)
+                self.server.save_agenda(agenda)
+                out = {"ok": True}
+            elif path == "/api/observations":
+                source_id = str(data.get("source_id") or "").strip().lower()
+                if source_id in {s["id"].lower() for s in self.server.poller.sources}:
+                    raise ValueError("Use outra identificação para a conferência manual; esta origem é automática")
+                out = self.server.store.add_observation(data.get("event_id"), data.get("source_id"),
+                                                        "manual", data.get("prizes"))
+            elif path == "/api/provisional":
+                out = self.server.store.add_provisional(data.get("event_id"), data.get("position"),
+                                                        data.get("value"), data.get("source"))
+            elif path == "/api/provisional/clear":
+                out = self.server.store.clear_provisional(data.get("event_id"), data.get("position"))
+            elif path == "/api/settings":
+                self.server.store.set_setting(data.get("key"), data.get("value"))
+                out = {"ok": True}
+            elif path == "/api/focus":
+                self.server.store.set_focus_game(data.get("game"))
+                out = {"ok": True}
+            elif path == "/api/screen":
+                self.server.store.set_screen_mode(data.get("mode"))
+                out = {"ok": True}
+            elif path == "/api/obs/scene":
+                name = data.get("name")
+                if not isinstance(name, str):
+                    raise ValueError("Cena inválida")
+                self.server.obs.scene(name)
+                self.server.obs_manual_scene = name
+                self.server.obs_sync_status = {"status": "manual", "scene": name}
+                out = {"ok": True}
+            elif path == "/api/obs/auto":
+                self.server.obs_manual_scene = None
+                self.server.obs_sync_status = {"status": "retomando"}
+                out = {"ok": True}
+            elif path == "/api/sources/poll":
+                self.server.poller.poll_once()
+                out = {"sources": self.server.poller.status()}
+            else:
+                return self._json(404, {"error": "Ação não encontrada"})
+            if path in {"/api/events/cancel", "/api/observations", "/api/settings", "/api/sources/poll"}:
+                self.server.store.sync_publications()
+            return self._json(200, out)
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            return self._json(400, {"error": str(exc)})
+        except Exception as exc:
+            return self._json(503, {"error": str(exc)})
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Palpites Hoje da Kiara 4.0")
+    parser.add_argument("--port", type=int, default=8790)
+    parser.add_argument("--data", type=Path, default=Path(__file__).resolve().parents[1] / "dados")
+    args = parser.parse_args(argv)
+    if not 1 <= args.port <= 65535:
+        parser.error("Porta inválida")
+    config_path = Path(__file__).resolve().parents[1] / "config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    if not config.get("schedule_initialized") and not config.get("agenda", {}).get("weekly"):
+        config["agenda"] = reference_agenda()
+        config["schedule_initialized"] = True
+        config["schedule_revision"] = 2
+        config["schedule_source"] = "Horários de referência Rio/Look; revise mudanças oficiais no painel"
+        persist_config(config_path, config)
+    else:
+        config, changed = upgrade_reference_agenda(config)
+        if changed:
+            persist_config(config_path, config)
+    config, changed_sources = upgrade_default_sources(config)
+    if changed_sources:
+        persist_config(config_path, config)
+    store = Store(args.data / "kiara.sqlite3")
+    server = KiaraServer(("127.0.0.1", args.port), store, config, config_path)
+    server.start_poller()
+    print(f"Palpites Hoje da Kiara 4.0: http://127.0.0.1:{args.port}/painel")
+    print(f"Fonte OBS (1920x1080): http://127.0.0.1:{args.port}/live")
+    try:
+        server.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        store.close()
+
+
+if __name__ == "__main__":
+    main()

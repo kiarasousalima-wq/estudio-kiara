@@ -1,0 +1,228 @@
+{
+  "sources": [
+    {
+      "id": "bichocerto",
+      "type": "bichocerto"
+    },
+    {
+      "id": "bicholoterias",
+      "type": "bicholoterias"
+    },
+    {
+      "id": "caixa_federal",
+      "type": "caixa_federal"
+    }
+  ],
+  "agenda": {
+    "weekly": [
+      {
+        "game": "rio",
+        "time": "09:20",
+        "label": "Rio 09:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "rio",
+        "time": "11:20",
+        "label": "Rio 11:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "rio",
+        "time": "14:20",
+        "label": "Rio 14:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "rio",
+        "time": "16:20",
+        "label": "Rio 16:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "rio",
+        "time": "18:20",
+        "label": "Rio 18:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          6
+        ]
+      },
+      {
+        "game": "rio",
+        "time": "21:20",
+        "label": "Rio 21:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "look",
+        "time": "07:20",
+        "label": "Look 07:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "look",
+        "time": "09:20",
+        "label": "Look 09:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "look",
+        "time": "11:20",
+        "label": "Look 11:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "look",
+        "time": "14:20",
+        "label": "Look 14:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "look",
+        "time": "16:20",
+        "label": "Look 16:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "look",
+        "time": "18:20",
+        "label": "Look 18:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "look",
+        "time": "21:20",
+        "label": "Look 21:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "game": "look",
+        "time": "23:20",
+        "label": "Look 23:20",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      }
+    ],
+    "exceptions": [],
+    "extra": []
+  },
+  "obs": {
+    "url": "ws://127.0.0.1:4455",
+    "scene_map": {
+      "espera": "",
+      "resultados": "",
+      "emergencia": ""
+    }
+  },
+  "schedule_source": "Horários de referência Rio/Look; revise mudanças oficiais no painel",
+  "schedule_initialized": true,
+  "schedule_revision": 2
+}
