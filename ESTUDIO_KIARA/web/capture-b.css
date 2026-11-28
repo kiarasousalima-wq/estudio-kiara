@@ -1,0 +1,1 @@
+.capture-previews{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.capture-previews video,.capture-previews canvas{display:block;width:100%;max-height:280px;object-fit:contain;background:#17111c;border:1px solid #6f5778;border-radius:8px}.capture-previews p{margin:.5em 0}

@@ -1,0 +1,49 @@
+const $=id=>document.getElementById(id);let prior='';
+const formatTime=n=>{n=Math.max(0,n);return [Math.floor(n/3600),Math.floor(n%3600/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')};
+const phaseLabel={countdown:'Início em',awaiting:'Aguardando confirmação',confirmed:'Encerramento em',manual:'Seleção manual'};
+function renderPanel(p){const wrap=document.createElement('section');wrap.className='session-panel';wrap.dataset.slots=String(p.event.slots);wrap.dataset.digits=String(p.event.digits);const title=document.createElement('h3');const name=document.createElement('span');name.className='session-name';name.textContent=p.event.label;const stamp=document.createElement('span');stamp.className='session-stamp';stamp.textContent=p.event.date.split('-').reverse().join('/')+' · '+p.event.time;title.append(name,stamp);const phase=document.createElement('p');phase.className='phase';phase.dataset.event=String(p.event.id);const area=document.createElement('div');area.className='positions';const map=new Map(p.entries.map(r=>[r.position,r]));for(let i=1;i<=p.event.slots;i++){const v=map.get(i),box=document.createElement('article');box.className='slot';if(v?.status==='anunciado')box.classList.add('provisional');if(v?.correction_before)box.classList.add('corrected');const state=v?.correction_before?`CORRIGIDO · antes ${v.correction_before}`:v?.status==='anunciado'?'PROVISÓRIO · OPERADOR':v?(v.verification==='conflict'?'EM REVISÃO':v.status.toUpperCase()):'Aguardando';for(const [cls,txt] of [['meta',`${i}º`],['number',v?.number??'—'],['state',state]]){const line=document.createElement('div');line.className=cls;line.textContent=txt;box.append(line)}area.append(box)}wrap.append(title,phase,area);return wrap}
+async function update(){const controller=new AbortController();const deadline=setTimeout(()=>controller.abort(),4000);try{const r=await fetch(document.body.dataset.feed,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const s=await r.json(),date=new Date(s.server_time);$('clockDate').textContent=date.toLocaleDateString('pt-BR',{timeZone:'America/Fortaleza',weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});$('clock').textContent=date.toLocaleTimeString('pt-BR',{timeZone:'America/Fortaleza',hour12:false});const past=s.results_history?.rotation?.[s.results_history.active_index];const next=JSON.stringify([s.emergency,s.panels.map(p=>[p.event,p.entries,p.phase]),past?.event?.id]);if(next!==prior){prior=next;const area=$('positions');area.replaceChildren();area.dataset.count=String(s.panels.length);for(const p of s.panels)area.append(renderPanel(p));if(!s.panels.length){if(past&&!s.emergency)area.append(renderPast(past));else{const w=document.createElement('div');w.className='waiting-message';w.textContent=s.emergency?'AGUARDANDO ATUALIZAÇÃO':s.results_history?.mode==='AGUARDANDO_RESULTADO'?'AGUARDANDO O PRÓXIMO RESULTADO':'AGUARDANDO A PRÓXIMA SESSÃO';area.append(w)}}}$('event').textContent=s.emergency?'AGUARDANDO ATUALIZAÇÃO':(s.scene==='results'||past)?'RESULTADOS':'AGUARDANDO INFORMAÇÕES';$('subtitle').textContent=s.emergency?'Atualização temporariamente suspensa':s.automation==='auto'?'Agenda automática de ensaio':'Modo manual de ensaio';for(const el of $('positions').querySelectorAll('.phase')){const p=s.panels.find(x=>String(x.event.id)===el.dataset.event);el.textContent=phaseLabel[p.phase]+(['countdown','confirmed'].includes(p.phase)?' '+formatTime(p.phase==='countdown'?p.scheduled_seconds:p.seconds):'')}$('next').textContent=s.emergency?'':s.next_event?`Próxima sessão: ${s.next_event.event.label} · ${s.next_event.event.date} ${s.next_event.event.time} · ${formatTime(s.next_event.seconds)}`:'Sem sessão futura cadastrada no horizonte de 8 dias';renderHistory(s.historical);renderPalpites(s.palpites);renderFederal(s.emergency?null:s.last_federal,s.emergency,!s.emergency&&(s.panels.some(p=>/federal/i.test(p.event.label))||/federal/i.test(past?.event?.label||'')));window.updateVisualLayout(s);window.updateBroadcastAudio?.(s);window.updateBroadcastTransition?.(s);$('status').textContent=s.output_policy==='operator_announcements'?'Ensaio local · anúncios provisórios acompanhados pelo operador; aguardando conferência.':s.output_policy==='confirmed_only_local'?'Ensaio local · somente conferidos internamente; não representa confirmação externa.':'Prévia local · inclui leituras preliminares; não transmitir.'}catch(e){window.updateBroadcastTransition?.(null);window.updateBroadcastAudio?.(null);window.updateAnimal?.(null,false,null);renderHistory(null);renderPalpites(null);renderFederal(null,true,false);prior='';$('positions').replaceChildren();$('event').textContent='Conexão indisponível';$('subtitle').textContent='Aguardando reconexão';$('next').textContent='';$('clockDate').textContent='';$('clock').textContent='';$('status').textContent='A prévia não exibirá dados antigos enquanto estiver desconectada.'}finally{clearTimeout(deadline);setTimeout(update,700)}}update();
+
+let lastHistory='';
+function renderHistory(h){
+  const box=$('historyContent'),card=h?.cards?.[h.active_index];
+  const sig=JSON.stringify(card??null);
+  if(sig===lastHistory)return;
+  lastHistory=sig;
+  box.replaceChildren();
+  $('historyCard').hidden=false;
+  if(!card){
+    const title=document.createElement('h3');title.textContent='TOP 5 · ATRASADOS';
+    const note=document.createElement('p');note.className='history-empty';note.textContent='Aguardando dados atuais dos atrasados.';
+    box.append(title,note);return;
+  }
+  const external=card.status==='external';
+  const title=document.createElement('h3');
+  title.textContent=external?`TOP 5 · ${card.label} · 1º PRÊMIO`:`TOP 5 · ${card.label} ${card.time} · 1ª posição`;
+  box.append(title);
+  const note=document.createElement('p');
+  note.textContent=external?`Atrasados em dias · Bicho Certo · ${new Date(card.source_time).toLocaleString('pt-BR',{timeZone:'America/Fortaleza'})}`:
+    card.status==='sample'?`Amostra local: ${card.sample_size} registro(s) até ${card.latest_date}. Cobertura não verificada.`:
+    ({empty:'Sem histórico disponível.',stale:'Histórico desatualizado. Quadro suspenso.',conflict:'Divergências no histórico. Quadro suspenso.'})[card.status];
+  box.append(note);
+  if(external||card.status==='sample'){
+    const row=document.createElement('div');row.className='history-grid';
+    for(const v of card.top5){
+      const tile=document.createElement('article'),name=document.createElement('strong'),count=document.createElement('span');
+      name.textContent=`${String(v.group).padStart(2,'0')} · ${v.animal}`;
+      count.textContent=external?`${v.days} dia${v.days===1?'':'s'}`:(v.lower_bound?'≥ ':'')+v.draws_without+' registros';
+      tile.append(name,count);row.append(tile);
+    }
+    box.append(row);
+    const caution=document.createElement('p');
+    caution.textContent=external?'Dados do portal público; atraso não prevê o próximo resultado.':'Contagem da amostra, não previsão de resultados. ≥ indica ausência no intervalo observado.';
+    box.append(caution);
+  }
+}
+
+let lastFederalSignature='';
+function renderFederal(f,offline=false,visible=false){const box=$('federalFooter');const signature=JSON.stringify([f,offline,visible]);if(signature===lastFederalSignature)return;lastFederalSignature=signature;box.hidden=!visible;box.replaceChildren();if(!visible)return;const heading=document.createElement('div');heading.className='federal-heading';const title=document.createElement('strong');title.textContent='FEDERAL';const note=document.createElement('span');note.textContent=f?'ÚLTIMA SESSÃO LOCAL · '+f.event.date.split('-').reverse().join('/')+' '+f.event.time:offline?'Atualização suspensa':'Aguardando registro confirmado';heading.append(title,note);box.append(heading);const grid=document.createElement('div');grid.className='federal-grid';for(let i=1;i<=5;i++){const tile=document.createElement('div');tile.className='federal-tile';const label=document.createElement('span');label.textContent=i+'º PRÊMIO';const num=document.createElement('strong');num.textContent=f?.entries.find(r=>r.position===i)?.number??'—';tile.append(label,num);grid.append(tile)}box.append(grid)}
+
+function renderPast(item){const wrap=document.createElement('section');wrap.className='session-panel past-result';const title=document.createElement('h3');title.textContent=`${item.event.label} · ${item.event.date.split('-').reverse().join('/')} ${item.event.time}`;wrap.append(title);const grid=document.createElement('div');grid.className='positions';item.prizes.forEach((number,index)=>{const tile=document.createElement('article');tile.className='slot';for(const [cls,value] of [['meta',`${index+1}º PRÊMIO`],['number',number],['state','CONFERIDO LOCALMENTE']]){const line=document.createElement('div');line.className=cls;line.textContent=value;tile.append(line)}grid.append(tile)});wrap.append(grid);return wrap}
+let lastPalpites='';
+function renderPalpites(p){const card=$('palpiteCard');const signature=JSON.stringify(p);if(signature===lastPalpites)return;lastPalpites=signature;card.replaceChildren();card.hidden=!p?.visible;document.querySelector('.layout-stage').classList.toggle('has-palpites',!!p?.visible);if(!p?.visible)return;card.classList.toggle('bingo',!!p.bingo);const heading=document.createElement('h3');heading.textContent=p.bingo?'BINGO DA KIARA':'MEUS PALPITES';card.append(heading);const list=document.createElement('div');list.className='palpite-rows';for(const x of p.items.slice(0,8)){const row=document.createElement('p');row.className=x.bingo?'palpite-win':'';row.textContent=`${x.kind.toUpperCase()} ${x.value} · ${x.status}`;row.title=row.textContent;list.append(row)}if(!p.items.length){const empty=document.createElement('p');empty.textContent='Sem palpites ativos nesta sessão.';list.append(empty)}card.append(list);const note=document.createElement('p');note.textContent=p.scope;card.append(note)}

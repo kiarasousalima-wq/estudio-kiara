@@ -1,0 +1,30 @@
+name: Publicar Estúdio Kiara
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'publicacao/LATEST.json'
+      - 'publicacao/ESTUDIO_KIARA_V*.zip'
+      - '.github/workflows/publicar.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir pacote público
+        run: python ci/verify_release.py
+      - name: Publicar Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          seq=$(python -c "import json;print(json.load(open('publicacao/LATEST.json'))['sequence'])")
+          tag="kiara-v${seq}"
+          archive="publicacao/ESTUDIO_KIARA_V${seq}.zip"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag já existe; nenhuma alteração aplicada."
+            exit 0
+          fi
+          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Estúdio Kiara $tag" --notes "Pacote público do Estúdio Kiara. Dados locais e mídia pessoal não estão incluídos."

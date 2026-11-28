@@ -1,0 +1,3 @@
+/* A failed or slow clip must never conceal the underlying live layout. */
+.layout-stage > .transition-clip{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#120618;z-index:100;pointer-events:none}
+.layout-stage > .transition-clip[hidden]{display:none!important}
