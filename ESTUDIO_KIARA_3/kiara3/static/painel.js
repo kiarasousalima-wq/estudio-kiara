@@ -12,10 +12,10 @@ function labelStatus(e){if(e.canceled_at)return 'Cancelada: '+(e.cancel_reason||
 function renderLiveControls(s){
  const mode=s.screen_mode||'auto';
  const history=s.historical_results||[];
- const summary=s.hold?'Pausa de emergência ativa. A tela e os números estão ocultos.':mode==='waiting'?'Tela Esperar: chamada de espera, relógio e próxima extração.':mode==='results'?`Tela Resultados: ${history.length?'últimos resultados publicados disponíveis, inclusive de dias anteriores.':'aguardando um resultado publicado e conferido.'}`:'Tela Automática: a agenda e os resultados comandam a apresentação.';
+ const summary=s.hold?'Pausa de emergência ativa. A tela e os números estão ocultos.':mode==='closed'?'Transmissão encerrada.':mode==='waiting'?'Tela Esperar: chamada de espera, relógio e próxima extração.':mode==='results'?`Tela Resultados: ${history.length?'últimos resultados publicados disponíveis, inclusive de dias anteriores.':'aguardando um resultado publicado e conferido.'}`:'Tela Automática: a agenda e os resultados comandam a apresentação.';
  $('screen-summary').textContent=summary;
- $('status-live').textContent=s.hold?'Pausada':mode==='waiting'?'Tela de espera':mode==='results'?'Resultados no ar':s.presentation.phase==='resultados'?'Resultados no ar':'Em espera';
- $('onair-indicator').innerHTML=`<span class="pulse"></span> ${s.hold?'PAUSA DE EMERGÊNCIA':!s.publishing?'PUBLICAÇÃO DESLIGADA':mode==='results'?'RESULTADOS EM CENA':mode==='waiting'?'ESPERA EM CENA':'AUTOMAÇÃO ATIVA'}`;
+ $('status-live').textContent=s.hold?'Pausada':mode==='closed'?'Encerrada':mode==='waiting'?'Tela de espera':mode==='results'?'Resultados no ar':s.presentation.phase==='resultados'?'Resultados no ar':'Em espera';
+ $('onair-indicator').innerHTML=`<span class="pulse"></span> ${s.hold?'PAUSA DE EMERGÊNCIA':!s.publishing?'PUBLICAÇÃO DESLIGADA':mode==='closed'?'TRANSMISSÃO ENCERRADA':mode==='results'?'RESULTADOS EM CENA':mode==='waiting'?'ESPERA EM CENA':'AUTOMAÇÃO ATIVA'}`;
  const seen=new Set();const latest=history.filter(e=>{if(seen.has(e.game))return false;seen.add(e.game);return true}).slice(0,3);
  $('deck-history-links').innerHTML=latest.length?latest.map(e=>`<button type="button" data-history-game="${safe(e.game)}"><span>${safe(game[e.game])}</span><strong>${safe(e.verification.prizes?.[0]||'—')}</strong><small>${safe(date(e.draw_at))}</small></button>`).join(''):'<p>Nenhum resultado anterior publicado e conferido.</p>';
 }

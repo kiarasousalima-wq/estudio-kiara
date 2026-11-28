@@ -27,7 +27,7 @@ function column(game,event,next){
   rows.push(row(value,i+1,kind,correction?.before||''));
  }
  let dateLabel=event?.historical?` · ${new Date(event.draw_at).toLocaleDateString('pt-BR',{timeZone:'America/Fortaleza'})}`:'';
- return `<section class="studio-column ${game==='federal'?'is-federal':''}" aria-label="Resultado ${names[game]}"><div class="studio-column-head"><span class="studio-column-symbol">${game==='rio'?'✝':game==='look'?'✦':'✳'}</span><strong>${names[game]}</strong><div class="studio-draw-pill">${slot?safe(fmtTime(slot.draw_at)):'—'}</div></div><div class="studio-column-status ${status==='conflito'?'danger':''}">${event?.historical?'RESULTADO ANTERIOR':safe(label)}${slot?' · '+safe(slot.label):''}${dateLabel}</div><div class="studio-rows">${rows.join('')}</div></section>`;
+ return `<section class="studio-column ${game==='federal'?'is-federal':''}" aria-label="Resultado ${names[game]}"><div class="studio-column-head"><span class="studio-column-symbol">${game==='rio'?'✝':game==='look'?'✦':'✳'}</span><div class="studio-game-label"><strong>${names[game]}</strong><span>${slot?safe(slot.label):'SEM EXTRAÇÃO'}</span></div><div class="studio-draw-pill">${slot?safe(fmtTime(slot.draw_at)):'—'}</div></div><div class="studio-column-status ${status==='conflito'?'danger':''}">${event?.historical?'RESULTADO ANTERIOR':safe(label)}${slot?' · '+safe(slot.label):''}${dateLabel}</div><div class="studio-rows">${rows.join('')}</div></section>`;
 }
 function rankingPanel(game,ranking){
  let valid=ranking&&['externo','historico_local'].includes(ranking.status)&&ranking.items?.length===5;
@@ -43,6 +43,19 @@ function pastEvent(state,game){
  const tick=Math.floor(new Date(state.now).getTime()/15000);
  return tick%2===0?all[0]:all[1+Math.floor(tick/2)%(all.length-1)];
 }
+// Independent of the composition, selected focus and presence of an active draw.
+function rankingGame(state){return ['rio','look'][Math.floor(new Date(state.now).getTime()/60000)%2]}
+function dayKey(at){return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at))}
+function firstPrize(state){
+ const items=(state.historical_results||[]).filter(e=>dayKey(e.draw_at)===dayKey(state.now)&&e.verification?.prizes?.[0]).sort((a,b)=>new Date(b.draw_at)-new Date(a.draw_at));
+ return items.length?items[Math.floor(new Date(state.now).getTime()/10000)%items.length]:null;
+}
+function firstPrizeStrip(state){
+ const e=firstPrize(state);
+ if(!e)return '<div class="studio-first-strip"><strong>1º PRÊMIO DO DIA</strong><span>Aguardando resultado publicado de hoje</span></div>';
+ const n=e.verification.prizes[0],a=animal(n);
+ return `<div class="studio-first-strip"><strong>1º PRÊMIO DO DIA</strong><span>${safe(names[e.game])} · ${safe(e.label)} · ${safe(fmtTime(e.draw_at))}</span><b>${safe(n)}</b><span>${safe(a.name.toUpperCase())} · GRUPO ${String(a.group).padStart(2,'0')}</span></div>`;
+}
 function render(state){
  const presented=state.presentation,air=state.on_air||{},content=document.getElementById('live-content');
  document.getElementById('studio-title-band').textContent=presented.phase==='emergencia'?'PAUSA DE SEGURANÇA':state.screen_mode==='waiting'?'TRANSMISSÃO EM INSTANTES':'RESULTADOS DAS LOTERIAS';
@@ -53,7 +66,13 @@ function render(state){
   badge.textContent='PAUSA DE SEGURANÇA';footer.textContent='Operação em pausa';
   content.innerHTML='<div class="studio-emergency"><div>✦</div><h1>Voltamos em instantes</h1><p>A transmissão foi pausada pela equipe da Kiara.</p></div>';return;
  }
- if(state.screen_mode==='waiting'){
+ if(state.screen_mode==='closed'){
+  badge.textContent='TRANSMISSÃO ENCERRADA';footer.textContent='Obrigada por participar!';
+  document.getElementById('studio-title-band').textContent='ATÉ A PRÓXIMA LIVE';
+  content.innerHTML='<div class="studio-waiting studio-closed"><span class="studio-wait-icon">♡</span><h1>LIVE ENCERRADA</h1><p>Obrigada por acompanhar os Palpites Hoje da Kiara!</p><strong>Até a próxima! ♡</strong></div>';return;
+ }
+ if(state.screen_mode==='waiting'||(state.screen_mode==='auto'&&presented.phase==='espera')){
+  document.getElementById('studio-title-band').textContent='AGUARDANDO RESULTADOS';
   let next=presented.next;
   let seconds=next?Math.max(0,Math.ceil((new Date(next.draw_at)-new Date(state.now))/1000)):null;
   let countdown=seconds==null?'':`<strong class="studio-wait-clock">${String(Math.floor(seconds/3600)).padStart(2,'0')}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}</strong>`;
@@ -64,22 +83,28 @@ function render(state){
  }
  let rio=selectedEvent(presented.events,'rio'),look=selectedEvent(presented.events,'look'),federal=selectedEvent(presented.events,'federal');
  if(state.screen_mode==='results'){
-  if(!rio||!['resultado','provisorio'].includes(rio.display))rio=pastEvent(state,'rio');
-  if(!look||!['resultado','provisorio'].includes(look.display))look=pastEvent(state,'look');
-  if(!federal||!['resultado','provisorio'].includes(federal.display))federal=pastEvent(state,'federal');
+  if(rio?.display!=='provisorio')rio=pastEvent(state,'rio')||rio;
+  if(look?.display!=='provisorio')look=pastEvent(state,'look')||look;
+  if(federal?.display!=='provisorio')federal=pastEvent(state,'federal')||federal;
  }
- let showFederal=state.focus_game==='federal'||(!rio&&!look&&!!federal);
- let rankGame=showFederal?'federal':air.game==='look'?'look':air.game==='rio'?'rio':state.focus_game==='look'?'look':'rio';
- let ranking=(air.game===rankGame?air.ranking:null)||state.external_rankings?.[rankGame]||state.top5?.[rankGame];
- if(showFederal){
-  badge.textContent=`FEDERAL · ${state.focus_game==='auto'?'AUTO':'MANUAL'}`;
-  content.innerHTML=`<div class="studio-results federal-layout">${column('federal',federal,upcoming(state,'federal'))}${rankingPanel('federal',ranking)}</div>`;
-  footer.textContent=federal?.historical?'Último resultado Federal publicado · data da extração indicada':federal?.display==='resultado'?'Federal conferida por duas origens':'Federal sem resultado confirmado';return;
+ if(state.screen_mode==='auto'){
+  if(rio?.display==='resultado')rio=pastEvent(state,'rio')||rio;
+  if(look?.display==='resultado')look=pastEvent(state,'look')||look;
+  if(federal?.display==='resultado')federal=pastEvent(state,'federal')||federal;
  }
- badge.textContent=`RIO + LOOK · ${state.focus_game==='auto'?'AUTO':'MANUAL'}`;
- content.innerHTML=`<div class="studio-results">${column('rio',rio,upcoming(state,'rio'))}${column('look',look,upcoming(state,'look'))}${rankingPanel(rankGame,ranking)}</div>`;
- let active=[rio,look].filter(Boolean);
- footer.textContent=active.some(e=>e.display==='provisorio'&&!e.historical)?'Prêmios provisórios identificados · confirmação posterior pelas fontes':active.some(e=>e.historical)?'Resultados anteriores publicados · datas indicadas em cada coluna':active.some(e=>e.display==='resultado')?'Resultados conferidos · 6º e 7º anúncios podem permanecer provisórios':'Aguardando resultados · atrasados não são previsão';
+ let games;
+ if(state.focus_game==='rio')games=['rio'];
+ else if(state.focus_game==='look')games=['look'];
+ else if(state.focus_game==='federal'||federal)games=['federal','look'];
+ else if(state.screen_mode==='results')games=['rio','look'];
+ else games=[...new Set(presented.events.map(e=>e.game))].filter(g=>g!=='federal');
+ if(!games.length)games=['rio','look'];
+ const events={rio,look,federal},rankGame=rankingGame(state);
+ const external=state.external_rankings?.[rankGame],local=state.top5?.[rankGame];
+ const ranking=external?.status==='externo'?external:local?.status==='historico_local'?local:external;
+ badge.textContent=`${games.map(g=>names[g]).join(' + ')} · ${state.focus_game==='auto'?'AUTO':'MANUAL'}`;
+ content.innerHTML=`<div class="studio-results-with-strip"><div class="studio-results ${games.length===1?'individual-layout':''}">${games.map(g=>column(g,events[g],upcoming(state,g))).join('')}${rankingPanel(rankGame,ranking)}</div>${firstPrizeStrip(state)}</div>`;
+ footer.textContent='Datas e extrações indicadas · TOP 5 Rio/Look a cada 60 s · 1ºs prêmios de hoje a cada 10 s';
 }
 async function update(){
  try{let response=await fetch('/api/state',{cache:'no-store'});if(!response.ok)throw Error();render(await response.json())}

@@ -148,3 +148,25 @@ body:not(.studio-body) .deck-side .focus-btn.active{background:linear-gradient(#
 body:not(.studio-body) .deck-metrics div{background:#650042;border-color:#f5a2cf}
 @media(max-width:1050px){.mode-command{grid-template-columns:1fr}}
 @media(max-width:600px){.mode-command{padding:18px;gap:16px}.mode-command .screen-buttons{grid-template-columns:1fr}.mode-command .screen-btn{min-height:56px!important}}
+/* Composições 4.0.2: espaço reservado ao giro dos primeiros prêmios. */
+.mode-command .screen-buttons{grid-template-columns:repeat(4,minmax(0,1fr))}
+.studio-results-with-strip{height:100%;display:grid;grid-template-rows:minmax(0,1fr) 7vh;gap:1vh}
+.studio-results.individual-layout{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.studio-game-label{min-width:0;display:flex;flex-direction:column;gap:.15vw;flex:1}
+.studio-game-label>span{color:#ffe882;font-size:1.1vw;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.studio-first-strip{display:flex;align-items:center;justify-content:space-around;gap:1vw;border:2px solid #ffe895;border-radius:1vw;padding:.5vw 1vw;background:linear-gradient(105deg,#ff31b0,#9b0069 65%,#ce1387);box-shadow:0 0 14px #ffdb63;color:#fff;font-size:1vw;overflow:hidden}
+.studio-first-strip>strong{color:#fff388;font-size:1.5vw;white-space:nowrap}
+.studio-first-strip>b{background:linear-gradient(#fff5a4,#ffd33b);color:#240018;border-radius:.4vw;padding:.05vw 1vw;font-size:2.5vw;line-height:1.2}
+.studio-column-head{height:5.4vw}.studio-game-label strong{font-size:2.6vw}
+.studio-closed{background:radial-gradient(ellipse at top,#ff8be3,#cd009b 50%,#890063)}
+.studio-closed>strong{font-size:2vw;color:#fff18b}
+.mode-command .eyebrow{color:#fff4bc}
+@media(max-width:700px){.mode-command .screen-buttons{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Paleta luminosa das referências: rosa vivo, lilás e dourado. */
+.studio-stage{background:radial-gradient(ellipse at 80% 0,#f3b5ff 0,transparent 44%),radial-gradient(ellipse at 10% 80%,#ff62c8 0,transparent 50%),linear-gradient(135deg,#ed1ba4,#d70c8d 45%,#ff70cf)}
+.studio-column,.studio-ranking{background:linear-gradient(145deg,#fb50bd,#c20889 38%,#9f006b 80%,#ec32af);border-color:#ffe8ac;box-shadow:inset 0 0 0 2px #ffa7f5,0 0 17px #fff0bc,0 8px 9px #76004e88}
+.studio-column-head{background:linear-gradient(130deg,#ff79d1,#dc1094 65%,#f44dc8);border-color:#ffe9f7}
+.studio-row{background:linear-gradient(110deg,#d90b96,#9d006b 70%,#d425a5);border-color:#ffedaa}
+.studio-column.is-federal .studio-rows{grid-template-rows:repeat(5,minmax(0,1fr))}
+.studio-column-status{color:#fff7cc}
+.studio-waiting{background:radial-gradient(circle at 60% 10%,#ffb1ec,transparent 65%),linear-gradient(140deg,#f624b0,#b60783);border-color:#ffebac}

@@ -122,8 +122,8 @@ class KiaraServer(ThreadingHTTPServer):
             selected = on_air(presented, now, self.store.focus_game())
             screen_mode = self.store.screen_mode()
             phase = "emergencia" if presented["phase"] == "emergencia" else (
-                "espera" if screen_mode == "waiting" else "resultados" if screen_mode == "results" else
-                "resultados" if any(e["display"] in {"resultado", "provisorio"} for e in selected["events"]) else "espera")
+                "encerrada" if screen_mode == "closed" else "espera" if screen_mode == "waiting" else "resultados" if screen_mode == "results" else
+                presented["phase"])
             name = scene_map.get(phase)
             if name and phase != last_phase:
                 try:

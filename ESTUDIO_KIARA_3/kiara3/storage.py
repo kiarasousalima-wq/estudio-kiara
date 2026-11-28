@@ -107,11 +107,11 @@ class Store:
     def screen_mode(self):
         with self.lock:
             row = self.db.execute("SELECT value FROM settings WHERE key='screen_mode'").fetchone()
-            return row[0] if row and row[0] in {"auto", "waiting", "results"} else "auto"
+            return row[0] if row and row[0] in {"auto", "waiting", "results", "closed"} else "auto"
 
     def set_screen_mode(self, mode):
-        if mode not in {"auto", "waiting", "results"}:
-            raise ValueError("Escolha Automático, Esperar ou Resultados")
+        if mode not in {"auto", "waiting", "results", "closed"}:
+            raise ValueError("Escolha Automático, Esperar, Resultados ou Encerrada")
         with self.lock, self.db:
             self.db.execute("UPDATE settings SET value=? WHERE key='screen_mode'", (mode,))
             self._audit("tela_transmissao", {"mode": mode})

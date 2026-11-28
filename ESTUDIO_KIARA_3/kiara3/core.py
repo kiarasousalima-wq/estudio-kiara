@@ -82,11 +82,11 @@ def presentation(events: list[dict], now: datetime, publishing: bool, hold: bool
         confirmed = status.startswith("confirmado")
         confirmed_at = event.get("confirmed_at")
         end = max(draw, parse_time(confirmed_at)) + timedelta(minutes=20) if confirmed_at else None
-        if confirmed and publishing and end and draw - timedelta(minutes=10) <= now < min(end, draw + timedelta(minutes=90)):
+        if confirmed and publishing and end and draw - timedelta(minutes=10) <= now < end:
             active.append({**event, "display": "resultado"})
         elif confirmed and end and now >= end:
             continue
-        elif confirmed and not publishing and end and draw - timedelta(minutes=10) <= now < min(end, draw + timedelta(minutes=90)):
+        elif confirmed and not publishing and end and draw - timedelta(minutes=10) <= now < end:
             active.append({**event, "display": "publicacao_desligada"})
         elif draw - timedelta(minutes=10) <= now < draw + timedelta(minutes=90):
             if status == "conflito":
@@ -102,7 +102,7 @@ def presentation(events: list[dict], now: datetime, publishing: bool, hold: bool
             future.append(event)
     active.sort(key=lambda e: (e["draw_at"], e["game"]))
     future.sort(key=lambda e: e["draw_at"])
-    phase = "resultados" if any(e["display"] in {"resultado", "provisorio"} for e in active) else "espera"
+    phase = "resultados" if bool(active) and publishing else "espera"
     return {"phase": phase, "events": active, "next": future[0] if future else None}
 
 

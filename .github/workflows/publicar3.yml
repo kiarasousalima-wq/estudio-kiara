@@ -27,4 +27,4 @@ jobs:
             echo "Release $tag já existe."
             exit 0
           fi
-          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Palpites Hoje da Kiara 4.0.1" --notes "Atualização V4.0.1: central de transmissão redesenhada, telas Esperar e Resultados independentes e cache corrigido. Arquivos pessoais e artes não estão incluídos."
+          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Palpites Hoje da Kiara 4.0.2" --notes "Atualização V4.0.2: telas individuais Rio/Look, Federal + Look, rotação do TOP 5 e primeiros prêmios, janela automática e Encerrada. Arquivos pessoais e artes não estão incluídos."
