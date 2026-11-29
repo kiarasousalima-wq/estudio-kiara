@@ -22,7 +22,7 @@ Conferir diff sobre4.1.0, testes de runtime/Windows wheels, regressão sete prê
 
 ## Verificação já executada
 
--93 testes Python (um teste de voz real opcional fica sem execução quando o modelo não está configurado); regras das telas via Node.
+-94 testes Python (um teste de voz real opcional fica sem execução quando o modelo não está configurado); regras das telas via Node.
 -Resolver pip para Windows win_amd64/cp312 com --only-binary=:all: baixou24 pacotes, incluindo onnxruntime1.32.0 e PyAV16.1.0. Sem erro de dependência.
 -Navegador local: mesa-event ausente; provisional-form preservado; canais carregados e link selecionado correto. MediaStream sintético animado com falaWAV → captura existente → provisórios0001 por voz e558 porOCR. Nenhum resultado completo era necessário; nenhum erroJS. Esse teste não usou uma live real YouTube.
 -Workflow agora exige preparador e importação dos motores em runner Windows antes de publicar. Isso não equivale a executar no computador do usuário ou com OBS real.
@@ -34,3 +34,11 @@ Fechar o programa, atualizar e abrir a pasta nova. Duplo clique em INSTALAR_CAPT
 Na aba Palpites e captura, escolher canal → Abrir transmissões → abrir a live ativa → escolher extração e compartilhar a aba com áudio. A leitura registra provisórios individualmente; sites confirmam depois. O usuário precisa autorizar o compartilhamento de aba no navegador. Não existe promessa de resultado antes de ser narrado, nem medição de atraso de uma live real nesta entrega.
 
 O primeiro ensaio Windows instalou e importou os motores corretamente, mas o progresso Unicode do winget causou UnicodeEncodeError no consolecp1252. Corrigida a configuração de saída para substituir símbolos não suportados, preservando logUTF8; teste de regressão específico adicionado.
+
+## Entrega verificada
+
+A verificação nativa passou no GitHubActions WindowsServer2025: bootstrapBAT, ambienteCPython3.12x64 em caminho com espaços, instalação de dependências, importaçãoWhisper/ONNX/PyAV/pypdf e instalaçãoTesseract. O modelo de voz foi omitido no CI Windows; inferência real do modelo small já foi verificada em ensaio local com áudio sintético. A transmissão real do usuário/OBS continua sem homologação.
+
+Workflow aprovado: https://github.com/kiarasousalima-wq/estudio-kiara/actions/runs/46206098579 . Release: https://github.com/kiarasousalima-wq/estudio-kiara/releases/tag/kiara3-v6 . Atualizador remoto4.1.1 testado, preservando arquivos de dados, artes, configuração e modelos.
+
+Ponto de retomada: esta correção pontual está publicada. Próxima validação necessária é a execução no Windows do usuário e captura da live selecionada. Não refazer o núcleo, não substituir as telas funcionais, não alegar leitura garantida sem ensaio na narração/layout reais.
