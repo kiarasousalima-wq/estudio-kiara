@@ -34,12 +34,19 @@ def _mode(label):
         if word in label: return kind
 
 
-def _without_nonbets(line):
+def _without_nonbets(line, current=None):
     # Mask dates before matching combinations, and ordinals before matching digits.
     line = re.sub(r'(?<!\d)\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{4}(?!\d)', ' ', line)
-    # A short slash date outside a labelled terno is a date, even on its own line.
-    if not re.search(r'\b(?:terno|tg)\b', line):
-        line = re.sub(r'(?<!\d)\d{1,2}\s*/\s*\d{1,2}\s*/\s*\d{2}(?!\d)', ' ', line)
+    # Short slash triples are bets only under an explicit combination heading,
+    # including a heading on a previous line. Metadata still describes a date.
+    def short_date(match):
+        prefix = line[:match.start()]
+        headings = list(HEADING.finditer(prefix))
+        mode = _mode(headings[-1].group()) if headings else current
+        after_heading = prefix[headings[-1].end():] if headings else prefix
+        metadata = re.search(r'\b(?:data|dia|ano|edicao|concurso|hora|horario|extracao|sorteio)\b', after_heading)
+        return match.group() if mode in COMBINATIONS and not metadata else ' '
+    line = re.sub(r'(?<!\d)\d{1,2}\s*/\s*\d{1,2}\s*/\s*\d{2}(?!\d)', short_date, line)
     line = re.sub(r'\b\d{1,2}:\d{2}\b|\b\d+\s*[ºª°]', ' ', line)
     line = re.sub(r'\b(?:ano|edicao|concurso|soma|data|hora|horario|extracao|sorteio)\s*[:#-]?\s*\d+', ' ', line)
     return line
@@ -71,7 +78,7 @@ def parse_text(text: str) -> list[dict]:
             found.append({'kind': kind, 'value': value, **meta})
 
     for original in text.splitlines():
-        line = _without_nonbets(_fold(original).replace('–', '-').replace('—', '-'))
+        line = _without_nonbets(_fold(original).replace('–', '-').replace('—', '-'), current)
         if not line.strip():
             # PDF/narration often separates a heading and its values by blank lines.
             continue
@@ -226,6 +233,18 @@ class Predictions:
         self.store=store
         with store.lock, store.db:
             store.db.execute('CREATE TABLE IF NOT EXISTS prediction_batches (id TEXT PRIMARY KEY, event_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, items TEXT NOT NULL, visible INTEGER NOT NULL DEFAULT 1, eligible INTEGER NOT NULL DEFAULT 1)')
+    def _ever_confirmed(self, event_id):
+        """A source conflict can clear confirmed_at, but cannot reopen betting."""
+        event = self.store.db.execute('SELECT confirmed_at FROM events WHERE id=?', (event_id,)).fetchone()
+        if event and event['confirmed_at']:
+            return True
+        if self.store.db.execute('SELECT 1 FROM publication_latest WHERE event_id=?', (event_id,)).fetchone():
+            return True
+        # Confirmation can precede publication, including while publishing is off.
+        rows = self.store.db.execute(
+            "SELECT detail FROM audit WHERE action='observacao' AND instr(detail, ?) > 0", (event_id,))
+        return any(detail.get('event_id') == event_id and detail.get('status', '').startswith('confirmado')
+                   for detail in (json.loads(row['detail']) for row in rows))
     def save(self,event_id,items,visible=True):
         event=next((e for e in self.store.events(limit=None) if e['id']==event_id),None)
         if not event or event.get('canceled_at'):raise ValueError('Escolha uma extração válida para os palpites.')
@@ -256,9 +275,10 @@ class Predictions:
             if entry not in clean:clean.append(entry)
         stamp=datetime.now(TZ).isoformat(timespec='microseconds')
         with self.store.lock,self.store.db:
-            self.store.db.execute('INSERT INTO prediction_batches VALUES (?,?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET created_at=excluded.created_at, items=excluded.items, visible=excluded.visible, eligible=excluded.eligible',(uuid.uuid4().hex,event_id,stamp,json.dumps(clean),int(visible),int(not bool(event.get("confirmed_at")))))
+            late = self._ever_confirmed(event_id)
+            self.store.db.execute('INSERT INTO prediction_batches VALUES (?,?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET created_at=excluded.created_at, items=excluded.items, visible=excluded.visible, eligible=excluded.eligible',(uuid.uuid4().hex,event_id,stamp,json.dumps(clean),int(visible),int(not late)))
             self.store._audit('palpites_registrados',{'event_id':event_id,'count':len(clean),'visible':visible})
-        return {'ok':True,'count':len(clean),'late':bool(event.get('confirmed_at'))}
+        return {'ok':True,'count':len(clean),'late':late}
     def visibility(self,event_id,visible):
         if type(visible) is not bool:raise ValueError('Visibilidade inválida.')
         with self.store.lock,self.store.db:self.store.db.execute('UPDATE prediction_batches SET visible=? WHERE event_id=?',(int(visible),event_id))

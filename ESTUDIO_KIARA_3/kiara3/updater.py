@@ -23,7 +23,7 @@ MAX_ZIP = 32 * 1024 * 1024
 MAX_UNPACKED = 160 * 1024 * 1024
 REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}\Z")
 HEX_RE = re.compile(r"[0-9a-f]{64}\Z")
-KEEP = ("dados", "kiara3/static/assets", "config.json", "modelos")  # preferências e artes preservadas
+KEEP = ("dados", "assets", "kiara3/static/assets", "kiara3/static/media", "config.json", "modelos")
 
 
 class UpdateError(Exception):
@@ -138,6 +138,8 @@ def install(root: Path, repo: str = DEFAULT_REPO, opener=urlopen, running=None) 
         for rel in KEEP:
             src = root / rel
             if src.is_dir():
+                # Preferir a mídia privada existente; os defaults novos que
+                # ainda não existem na origem permanecem no pacote extraído.
                 shutil.copytree(src, tmp / rel, dirs_exist_ok=True)
             elif src.is_file():
                 (tmp / rel).parent.mkdir(parents=True, exist_ok=True)

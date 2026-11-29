@@ -10,6 +10,7 @@ import os
 import secrets
 import tempfile
 import threading
+import time
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -116,6 +117,7 @@ class KiaraServer(ThreadingHTTPServer):
 
     def _sync_scenes(self):
         last_phase = None
+        last_check = float("-inf")
         while not self.stop_event.is_set():
             scene_map = dict(self.obs.config.get("scene_map", {}))
             if not self.obs._enabled:
@@ -141,12 +143,20 @@ class KiaraServer(ThreadingHTTPServer):
                 "encerrada" if screen_mode == "closed" else "espera" if screen_mode == "waiting" else "resultados" if screen_mode == "results" else
                 presented["phase"])
             name = scene_map.get(phase)
-            if name and (phase, name) != last_phase:
+            # A successful command is not proof of the current OBS scene after
+            # a restart. Recheck periodically while automatic control owns it.
+            if name and ((phase, name) != last_phase or time.monotonic() - last_check >= 10):
                 try:
-                    self.obs.scene(name)
+                    last_check = time.monotonic()
+                    status = self.obs.status()
+                    if not status.get("connected"):
+                        raise RuntimeError(status.get("error") or "OBS desconectado")
+                    if status.get("scene") != name:
+                        self.obs.scene(name)
                     last_phase = (phase, name)
                     self.obs_sync_status = {"status": "ok", "phase": phase, "scene": name}
                 except Exception as exc:
+                    last_phase = None
                     self.obs_sync_status = {"status": "falha", "phase": phase, "detail": str(exc)[:160]}
             self.stop_event.wait(2)
 

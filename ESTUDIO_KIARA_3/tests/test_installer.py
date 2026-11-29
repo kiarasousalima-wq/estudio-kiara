@@ -105,6 +105,32 @@ class InstallerTests(unittest.TestCase):
             installer.install_package(self.source, self.target, shortcuts=False, running=lambda: True)
         self.assertFalse(self.target.exists())
 
+    def test_pointer_publication_failure_restores_installed_code_and_user_files(self):
+        self.install()
+        self.write(self.target / "minha_anotacao.txt", "user note")
+        self.write(self.target / "dados/kiara.sqlite3", "user database")
+        before = {str(path.relative_to(self.target)): path.read_bytes()
+                  for path in self.target.rglob("*") if path.is_file()}
+        home = self.target.parent
+        names = ("current_program.txt", "ABRIR_KIARA.bat", "PROCURAR_ATUALIZACOES.bat")
+        before_launchers = {name: (home / name).read_bytes() for name in names}
+        self.write(self.source / "kiara3/server.py", "changed server")
+        self.write(self.source / "A_NOVO.py", "new program file")
+        write_atomic = installer._write_atomic
+
+        def fail_pointer(path, data):
+            if path.name == "current_program.txt":
+                raise OSError("pointer publication failed")
+            return write_atomic(path, data)
+
+        with patch.object(installer, "_write_atomic", fail_pointer):
+            with self.assertRaisesRegex(OSError, "pointer publication failed"):
+                self.install()
+        after = {str(path.relative_to(self.target)): path.read_bytes()
+                 for path in self.target.rglob("*") if path.is_file()}
+        self.assertEqual(after, before)
+        self.assertEqual({name: (home / name).read_bytes() for name in names}, before_launchers)
+
     def test_new_version_changes_stable_pointer_and_preserves_old_version(self):
         self.install()
         next_version = self.target.parent / "ESTUDIO_KIARA_3_V999"

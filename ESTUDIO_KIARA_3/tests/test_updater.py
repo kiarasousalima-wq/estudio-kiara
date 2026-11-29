@@ -78,6 +78,27 @@ class UpdaterTests(unittest.TestCase):
         names = zipfile.ZipFile(io.BytesIO(self.archive)).namelist()
         self.assertFalse([n for n in names if "/dados/" in n or "/assets/" in n or n.endswith(".sqlite3")])
 
+    def test_update_preserves_personal_media_and_adds_missing_default_media(self):
+        personal = {"assets/foto.png": b"personal photo",
+                    "kiara3/static/media/encerramento.webm": b"personal closing"}
+        for relative, data in personal.items():
+            path = self.current / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        new = make_project(self.base / "new-media", 2)
+        media = new / "kiara3/static/media"
+        media.mkdir()
+        (media / "encerramento.webm").write_bytes(b"new default closing")
+        (media / "bingo.wav").write_bytes(b"new default effect")
+        archive, meta = build(new, self.base / "pub-media")
+
+        target = updater.install(self.current, REPO, opener_for(meta, archive.read_bytes()))
+
+        for relative, data in personal.items():
+            self.assertTrue((target / relative).is_file(), relative)
+            self.assertEqual((target / relative).read_bytes(), data, relative)
+        self.assertEqual((target / "kiara3/static/media/bingo.wav").read_bytes(), b"new default effect")
+
     def test_wrong_sha_is_refused(self):
         bad = dict(self.meta, sha256="0" * 64)
         with self.assertRaises(updater.UpdateError):

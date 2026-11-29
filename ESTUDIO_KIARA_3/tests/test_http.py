@@ -1,3 +1,4 @@
+from kiara3 import __version__
 import json
 import tempfile
 import threading
@@ -57,8 +58,8 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request('/static/style.css').headers['Cache-Control'], 'no-store')
         self.assertEqual(self.request('/static/painel.js').headers['Cache-Control'], 'no-store')
         panel = self.request('/painel').read()
-        self.assertIn(b'/static/style.css?v=4.2.0', panel)
-        self.assertIn(b'/static/painel.js?v=4.2.0', panel)
+        self.assertIn(('/static/style.css?v=' + __version__).encode(), panel)
+        self.assertIn(('/static/painel.js?v=' + __version__).encode(), panel)
 
     def test_nearest_event_remains_visible_with_large_agenda(self):
         now = datetime.now(TZ)

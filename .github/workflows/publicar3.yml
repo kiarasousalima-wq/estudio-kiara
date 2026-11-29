@@ -58,4 +58,4 @@ jobs:
             echo "Release $tag já existe."
             exit 0
           fi
-          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Palpites Hoje da Kiara 4.2.0" --notes "Central 4.2.0: painel por tarefas, palpites por animal e modalidade, conexão OBS, laboratório de voz/OCR, visual e áudio, instalador com atalhos e atualização. Preserva o núcleo existente. Arquivos pessoais e artes não estão incluídos."
+          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Palpites Hoje da Kiara 4.2.1" --notes "Correção de qualidade 4.2.1 sobre a base existente: BINGO sem retroatividade em conflitos, parser de ternos, contagem de espera, recuperação de cenas OBS, pausa sonora de emergência, backups únicos e preservação de mídias/rollback na instalação. Para esta transição com mídias personalizadas, use o instalador completo 4.2.1: o atualizador antigo ainda não contém a correção. Arquivos pessoais e artes não estão incluídos."

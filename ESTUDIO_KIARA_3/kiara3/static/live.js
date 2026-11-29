@@ -56,10 +56,11 @@ function firstPrizeStrip(state){
  const n=e.verification.prizes[0],a=animal(n);
  return `<div class="studio-first-strip"><strong>1º PRÊMIO DO DIA</strong><span>${safe(names[e.game])} · ${safe(e.label)} · ${safe(fmtTime(e.draw_at))}</span><b>${safe(n)}</b><span>${safe(a.name.toUpperCase())} · GRUPO ${String(a.group).padStart(2,'0')}</span></div>`;
 }
-let bingoSeen=new Set(),bingoInitialized=false;
+let bingoSeen=new Set(),bingoInitialized=false,bingoAudio=null;
 function updateBingoSound(state){
+ if(state.hold||state.presentation?.phase==='emergencia'){bingoAudio?.pause();return;}
  const keys=new Set((state.palpites||[]).filter(b=>b.bingo).map(b=>b.event_id+':'+b.revision));
- if(bingoInitialized&&globalThis.KIARA_AUDIO_SETTINGS?.effects!==false&&!state.hold&&(state.screen_mode==='results'||state.screen_mode==='auto'&&state.presentation.phase==='resultados')&&[...keys].some(k=>!bingoSeen.has(k))){const audio=new Audio('/static/media/bingo.wav');audio.volume=globalThis.KIARA_AUDIO_SETTINGS?.volume??.45;audio.play().catch(()=>{});}
+ if(bingoInitialized&&globalThis.KIARA_AUDIO_SETTINGS?.effects!==false&&!state.hold&&(state.screen_mode==='results'||state.screen_mode==='auto'&&state.presentation.phase==='resultados')&&[...keys].some(k=>!bingoSeen.has(k))){bingoAudio?.pause();const audio=bingoAudio=new Audio('/static/media/bingo.wav');audio.volume=globalThis.KIARA_AUDIO_SETTINGS?.volume??.45;audio.play().catch(()=>{});}
  for(const key of keys)bingoSeen.add(key);bingoInitialized=true;
 }
 function predictionStrip(state){
@@ -85,7 +86,7 @@ function render(state){
  const badge=document.getElementById('live-status'),footer=document.getElementById('footer-detail');
  if(presented.phase==='emergencia'){
   badge.textContent='PAUSA DE SEGURANÇA';footer.textContent='Operação em pausa';
-  content.innerHTML='<div class="studio-emergency"><div>✦</div><h1>Voltamos em instantes</h1><p>A transmissão foi pausada pela equipe da Kiara.</p></div>';return;
+  content.innerHTML='<div class="studio-emergency"><div>✦</div><h1>Voltamos em instantes</h1><p>A transmissão foi pausada pela equipe da Kiara.</p></div>';globalThis.KIARA_SYNC_AUDIO?.();return;
  }
  if(state.screen_mode==='closed'){
   badge.textContent='TRANSMISSÃO ENCERRADA';footer.textContent='Obrigada por participar!';
@@ -94,7 +95,9 @@ function render(state){
  }
  if(state.screen_mode==='waiting'||(state.screen_mode==='auto'&&presented.phase==='espera')){
   document.getElementById('studio-title-band').textContent='AGUARDANDO RESULTADOS';
-  let next=presented.next;
+  // presentation.next excludes draws already in the ten-minute opening
+  // window; the explicit waiting screen still counts down to those draws.
+  let next=(state.events||[]).filter(e=>!e.canceled_at&&new Date(e.draw_at)>new Date(state.now)).sort((a,b)=>new Date(a.draw_at)-new Date(b.draw_at))[0]||presented.next;
   let seconds=next?Math.max(0,Math.ceil((new Date(next.draw_at)-new Date(state.now))/1000)):null;
   let countdown=seconds==null?'':`<strong class="studio-wait-clock">${String(Math.floor(seconds/3600)).padStart(2,'0')}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}</strong>`;
   badge.textContent='TELA DE ESPERA';

@@ -48,6 +48,10 @@ class OBS:
             host, port = self.config["host"], self.config["port"]
             if "url" in data:
                 url = data["url"]
+                # Earlier versions accepted the equivalent local root URL.
+                # Canonicalize one terminal slash, without permitting paths.
+                if isinstance(url, str) and url.endswith("/"):
+                    url = url[:-1]
                 if not isinstance(url, str) or not re.fullmatch(r"ws://(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}", url):
                     raise ValueError("OBS deve usar ws://localhost:porta, sem caminhos, credenciais ou parâmetros")
                 parsed = urlsplit(url)

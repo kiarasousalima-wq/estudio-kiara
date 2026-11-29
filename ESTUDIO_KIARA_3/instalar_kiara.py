@@ -137,7 +137,7 @@ def install_package(source, destination=None, *, shortcuts=True, running=studio_
     """Copia o pacote e retorna destino; nunca apaga dados ou arquivos extras.
 
     Arquivos antigos substituídos ficam em backups-programa, ao lado de programa.
-    Se uma cópia falhar, restaura os arquivos alterados antes de propagar o erro.
+    Se a cópia ou ativação falhar, restaura os arquivos alterados antes do erro.
     A atualização online continua sendo uma ação manual do atalho separado.
     """
     source = Path(source).resolve()
@@ -156,6 +156,8 @@ def install_package(source, destination=None, *, shortcuts=True, running=studio_
         raise RuntimeError("As pastas de origem e destino não podem estar uma dentro da outra.")
 
     # Nunca sobrescrever preferências, artes particulares, modelos ou mídia.
+    # MANIFESTO3 descreve o pacote público original, não a instalação mesclada
+    # com config/mídia privados; a allowlist não copia esse manifesto para cá.
     files = {relative for relative in program_files(source)
              if relative.as_posix() != "config.json" and
              not any(relative.is_relative_to(tree) for tree in PRESERVE_TREES)}
@@ -193,13 +195,15 @@ def install_package(source, destination=None, *, shortcuts=True, running=studio_
                     originals.append(relative)
                 (staging / relative).replace(target)
                 written.append(relative)
+            # A ativação também faz parte da transação: promote_install repõe
+            # ponteiro/launchers e este bloco repõe o código se ela falhar.
+            promote_install(destination)
         except BaseException:
             for relative in reversed(written):
                 (destination / relative).unlink(missing_ok=True)
             for relative in reversed(originals):
                 (backup / relative).replace(destination / relative)
             raise
-    promote_install(destination)
     if shortcuts:
         # O programa já está instalado se a política do Windows impedir atalhos;
         # repetir o instalador recria-os sem perder os dados existentes.
