@@ -28,6 +28,6 @@ class WindowsConsoleTests(unittest.TestCase):
   data=io.BytesIO();stream=io.TextIOWrapper(data,encoding='cp1252',errors='strict')
   with contextlib.redirect_stdout(stream):
    setup.configure_console()
-   setup.run([sys.executable,'-c',"print('progress \u2588\u2588')"],io.StringIO())
+   setup.run([sys.executable,'-X','utf8','-c',"print('progress \u2588\u2588')"],io.StringIO())
    stream.flush()
   self.assertIn(b'progress ??',data.getvalue())
