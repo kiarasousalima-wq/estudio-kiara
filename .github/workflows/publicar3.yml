@@ -1,4 +1,4 @@
-name: Publicar Palpites Hoje da Kiara 4.0
+name: Publicar Palpites Hoje da Kiara 4.2
 on:
   push:
     branches: [main]
@@ -25,10 +25,13 @@ jobs:
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Kiara teste Local'
           python -m unittest discover -s tests -p test_runtime_setup.py -q
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:KIARA_TEST_WINDOWS_SHORTCUTS = '1'
+          python -m unittest discover -s tests -p test_installer.py -q
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmd /c EXECUTAR_KIARA.bat --capture --ocr-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $runtime = Join-Path $env:LOCALAPPDATA 'PalpitesHojeDaKiara/runtime-py312/Scripts/python.exe'
-          & $runtime -c "from faster_whisper import WhisperModel; import onnxruntime, av, pypdf; print('Runtime Windows e motores carregados')"
+          & $runtime -c "from faster_whisper import WhisperModel; import onnxruntime, av, pypdf, websockets; print('Runtime Windows e motores carregados')"
           exit $LASTEXITCODE
   release:
     needs: windows-capture
@@ -40,7 +43,7 @@ jobs:
       - name: Testar programa e telas
         working-directory: ESTUDIO_KIARA_3
         run: |
-          python -m pip install pypdf Pillow reportlab
+          python -m pip install -r requirements-core.txt Pillow reportlab
           python -m unittest discover -s tests -q
           node tests/test_live_screens.cjs
       - name: Publicar pacote de atualização
@@ -54,4 +57,4 @@ jobs:
             echo "Release $tag já existe."
             exit 0
           fi
-          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Palpites Hoje da Kiara 4.1.1" --notes "Correção pontual 4.1.1: runtime CPython 3.12 x64 dedicado, preparação de voz por duplo clique, remoção da mesa duplicada e atalhos de canais para captura individual ao vivo. Arquivos pessoais e artes não estão incluídos."
+          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Palpites Hoje da Kiara 4.2.0" --notes "Central 4.2.0: painel por tarefas, palpites por animal e modalidade, conexão OBS, laboratório de voz/OCR, visual e áudio, instalador com atalhos e atualização. Preserva o núcleo existente. Arquivos pessoais e artes não estão incluídos."

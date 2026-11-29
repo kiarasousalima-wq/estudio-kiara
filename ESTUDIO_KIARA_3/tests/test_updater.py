@@ -130,3 +130,22 @@ class UpdaterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class DesktopUpdaterTests(unittest.TestCase):
+    setUp = UpdaterTests.setUp
+    tearDown = UpdaterTests.tearDown
+    def test_update_promotes_existing_desktop_launcher(self):
+        from instalar_kiara import promote_install
+        # Add launcher files to the synthetic release, as a real package contains.
+        new=self.base/'desktop-new'
+        make_project(new,2,{name:'@echo off\n' for name in ('INICIAR_KIARA_3.bat','ATUALIZAR_KIARA_3.bat','PREPARAR_AMBIENTE.py','EXECUTAR_KIARA.bat')})
+        archive,meta=build(new,self.base/'desktop-pub')
+        (self.current/'INICIAR_KIARA_3.bat').write_text('@echo off\n')
+        (self.current/'ATUALIZAR_KIARA_3.bat').write_text('@echo off\n')
+        for name in ('PREPARAR_AMBIENTE.py','EXECUTAR_KIARA.bat'):(self.current/name).write_text('# fixture\n')
+        promote_install(self.current)
+        target=updater.install(self.current,REPO,opener_for(meta,archive.read_bytes()))
+        pointer=self.current.parent/'current_program.txt'
+        self.assertEqual(pointer.read_text('utf-8').strip(),str(target))
+        self.assertIn('current_program.txt',(target.parent/'ABRIR_KIARA.bat').read_text())
+        self.assertTrue(self.current.is_dir())

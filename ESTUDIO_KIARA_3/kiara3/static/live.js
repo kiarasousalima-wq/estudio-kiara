@@ -59,7 +59,7 @@ function firstPrizeStrip(state){
 let bingoSeen=new Set(),bingoInitialized=false;
 function updateBingoSound(state){
  const keys=new Set((state.palpites||[]).filter(b=>b.bingo).map(b=>b.event_id+':'+b.revision));
- if(bingoInitialized&&!state.hold&&(state.screen_mode==='results'||state.screen_mode==='auto'&&state.presentation.phase==='resultados')&&[...keys].some(k=>!bingoSeen.has(k))){const audio=new Audio('/static/media/bingo.wav');audio.volume=.45;audio.play().catch(()=>{});}
+ if(bingoInitialized&&globalThis.KIARA_AUDIO_SETTINGS?.effects!==false&&!state.hold&&(state.screen_mode==='results'||state.screen_mode==='auto'&&state.presentation.phase==='resultados')&&[...keys].some(k=>!bingoSeen.has(k))){const audio=new Audio('/static/media/bingo.wav');audio.volume=globalThis.KIARA_AUDIO_SETTINGS?.volume??.45;audio.play().catch(()=>{});}
  for(const key of keys)bingoSeen.add(key);bingoInitialized=true;
 }
 function predictionStrip(state){
@@ -73,8 +73,8 @@ function predictionStrip(state){
 }
 function closing(state,content){
  if(content.querySelector('video'))return;
- content.innerHTML='<div class="studio-waiting studio-closed"><video class="studio-closing-video" autoplay playsinline loop controls aria-label="Vinheta de encerramento com áudio"><source src="/static/media/encerramento.webm" type="video/webm"><source src="/static/media/encerramento.mp4" type="video/mp4"></video></div>';
- const video=content.querySelector('video');if(video)video.play().catch(()=>{video.controls=true});
+ content.innerHTML='<div class="studio-waiting studio-closed"><video class="studio-closing-video" muted autoplay playsinline loop controls aria-label="Vinheta de encerramento com áudio"><source src="/static/media/encerramento.webm" type="video/webm"><source src="/static/media/encerramento.mp4" type="video/mp4"></video></div>';
+ const video=content.querySelector('video');globalThis.KIARA_SYNC_AUDIO?.();if(video)video.play().catch(()=>{video.controls=true});
 }
 function render(state){
  updateBingoSound(state);

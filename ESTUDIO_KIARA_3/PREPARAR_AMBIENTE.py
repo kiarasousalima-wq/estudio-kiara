@@ -126,6 +126,7 @@ def main(argv=None):
     parser.add_argument('--run', action='store_true')
     parser.add_argument('--capture', action='store_true')
     parser.add_argument('--ocr-only', action='store_true')
+    parser.add_argument('--install', action='store_true', help='Instala o programa e cria os atalhos no Windows')
     parser.add_argument('legacy', nargs='?', choices=['voz'])
     args = parser.parse_args(argv)
     logdir = ROOT / 'dados'; logdir.mkdir(exist_ok=True)
@@ -135,13 +136,22 @@ def main(argv=None):
         try:
             if os.name != 'nt':
                 raise RuntimeError('Este preparador é para Windows. No Linux use INICIAR_KIARA_3.sh.')
+            if args.install:
+                from instalar_kiara import studio_running
+                if studio_running():
+                    raise RuntimeError('Feche o estúdio (janela preta) antes de instalar. O ambiente da live foi preservado.')
             python = ensure_runtime(log)
             print('Ambiente do programa e da captura: ' + str(python))
             log.write('Runtime: ' + str(python) + '\n')
-            check = subprocess.run([str(python), '-c', 'import pypdf'], capture_output=True)
+            check = subprocess.run([str(python), '-c', 'import pypdf, websockets; assert 14 <= int(websockets.__version__.split(".")[0]) < 17'], capture_output=True)
             if check.returncode:
                 run(binary_install(python, 'requirements-core.txt'), log)
-            if args.capture:
+            if args.install:
+                from instalar_kiara import install_package
+                target = install_package(ROOT)
+                print('Kiara instalada em: ' + str(target))
+                print('Use os atalhos da Área de Trabalho para abrir o programa e procurar atualizações.')
+            elif args.capture:
                 run(binary_install(python, 'requirements-capture.txt'), log)
                 run([python, '-c', 'from faster_whisper import WhisperModel; import av, onnxruntime; print("Motores de voz carregados.")'], log)
                 ensure_ocr(log)

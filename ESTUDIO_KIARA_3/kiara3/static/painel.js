@@ -46,10 +46,7 @@ $('provisional-clear').onclick=()=>action('/api/provisional/clear',{event_id:$('
 $('observation-form').onsubmit=e=>{e.preventDefault();let values=$('prizes').value.split(',').map(s=>s.trim());action('/api/observations',{event_id:$('event-id').value,source_id:$('source-id').value,prizes:values},'Conferência registrada.');$('prizes').value=''};
 $('events').onclick=e=>{let b=e.target.closest('button[data-id]');if(!b)return;let canceled=b.dataset.canceled==='1';let reason=canceled?'':window.prompt('Motivo do cancelamento desta extração:');if(!canceled&&!reason)return;action('/api/events/cancel',{event_id:b.dataset.id,canceled:!canceled,reason:reason||''},canceled?'Extração reativada.':'Extração cancelada.');};
 $('poll-btn').onclick=()=>action('/api/sources/poll',{},'Consulta das fontes concluída.');
-async function obsStatus(){try{let s=await fetch('/api/obs').then(r=>r.json());$('obs-status').textContent=s.connected?`Conectado · ${s.streaming?'no ar':'sem live'} · cena: ${s.scene}`:`Sem controle direto: ${s.error}`;$('obs-scenes').innerHTML=s.connected?s.scenes.map(n=>`<option value="${safe(n)}">${safe(n)}</option>`).join(''):'<option>—</option>'}catch{$('obs-status').textContent='OBS indisponível'}}
-$('obs-scene-btn').onclick=()=>action('/api/obs/scene',{name:$('obs-scenes').value},'Cena manual mantida até retomar o automático.');
-$('obs-auto-btn').onclick=()=>action('/api/obs/auto',{},'Controle automático de cenas retomado.');
 document.querySelectorAll('.focus-btn').forEach(b=>b.onclick=()=>action('/api/focus',{game:b.dataset.focus},b.dataset.focus==='auto'?'Alternância automática retomada.':'Foco manual selecionado.'));
 document.querySelectorAll('.screen-btn').forEach(b=>b.onclick=()=>action('/api/screen',{mode:b.dataset.screen},b.dataset.screen==='auto'?'Tela automática retomada.':`Tela ${b.textContent} selecionada.`));
 $('deck-history-links').onclick=async e=>{const b=e.target.closest('button[data-history-game]');if(!b)return;try{await post('/api/focus',{game:b.dataset.historyGame});await post('/api/screen',{mode:'results'});await refresh();toast(`${game[b.dataset.historyGame]} exibido em Resultados.`)}catch(error){toast(error.message)}};
-refresh();obsStatus();setInterval(refresh,3000);setInterval(obsStatus,15000);
+refresh();setInterval(refresh,3000);

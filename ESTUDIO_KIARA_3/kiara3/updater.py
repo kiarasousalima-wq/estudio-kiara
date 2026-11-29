@@ -143,6 +143,13 @@ def install(root: Path, repo: str = DEFAULT_REPO, opener=urlopen, running=None) 
                 (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, tmp / rel)
         tmp.replace(target)
+        if (root.parent / "current_program.txt").is_file():
+            from instalar_kiara import promote_install
+            try:
+                promote_install(target, home=root.parent)
+            except BaseException:
+                shutil.rmtree(target, ignore_errors=True)
+                raise
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise

@@ -25,6 +25,8 @@ from .storage import Store
 from .live_channels import LIVE_CHANNELS
 from .predictions import Predictions, extract_pdf, parse_text
 from .capture import capture_status, decode_payload, process_capture
+from .recognition_lab import run_test as recognition_test
+from .production_settings import ProductionSettings
 from . import __version__
 
 ROOT = Path(__file__).resolve().parent
@@ -52,6 +54,7 @@ class KiaraServer(ThreadingHTTPServer):
         super().__init__(address, Handler)
         self.store = store
         self.predictions = Predictions(store)
+        self.production = ProductionSettings(Path(store.path).parent)
         self.token = secrets.token_urlsafe(32)
         self.config = config
         self.config_path = Path(config_path) if config_path else None
@@ -81,9 +84,7 @@ class KiaraServer(ThreadingHTTPServer):
             threading.Thread(target=self.poller.run, args=(self.stop_event,), daemon=True).start()
         threading.Thread(target=self.stats.run, args=(self.stop_event,), daemon=True).start()
         threading.Thread(target=self._backup_loop, daemon=True).start()
-        scene_map = self.config.get("obs", {}).get("scene_map", {})
-        if any(scene_map.values()):
-            threading.Thread(target=self._sync_scenes, daemon=True).start()
+        threading.Thread(target=self._sync_scenes, daemon=True).start()
 
     def _coordinate(self):
         last_calendar_day = None
@@ -115,8 +116,18 @@ class KiaraServer(ThreadingHTTPServer):
 
     def _sync_scenes(self):
         last_phase = None
-        scene_map = self.config["obs"]["scene_map"]
         while not self.stop_event.is_set():
+            scene_map = dict(self.obs.config.get("scene_map", {}))
+            if not self.obs._enabled:
+                last_phase = None
+                self.obs_sync_status = {"status": "desconectado"}
+                self.stop_event.wait(2)
+                continue
+            if not any(scene_map.values()):
+                last_phase = None
+                self.obs_sync_status = {"status": "desativado"}
+                self.stop_event.wait(2)
+                continue
             if self.obs_manual_scene:
                 last_phase = None
                 self.stop_event.wait(2)
@@ -130,10 +141,10 @@ class KiaraServer(ThreadingHTTPServer):
                 "encerrada" if screen_mode == "closed" else "espera" if screen_mode == "waiting" else "resultados" if screen_mode == "results" else
                 presented["phase"])
             name = scene_map.get(phase)
-            if name and phase != last_phase:
+            if name and (phase, name) != last_phase:
                 try:
                     self.obs.scene(name)
-                    last_phase = phase
+                    last_phase = (phase, name)
                     self.obs_sync_status = {"status": "ok", "phase": phase, "scene": name}
                 except Exception as exc:
                     self.obs_sync_status = {"status": "falha", "phase": phase, "detail": str(exc)[:160]}
@@ -227,6 +238,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"items": LIVE_CHANNELS})
         if path == "/api/capture/status":
             return self._json(200, capture_status())
+        if path == "/api/production":
+            return self._json(200, self.server.production.read())
+        if path == "/api/music":
+            return self._json(200, self.server.production.music_list())
+        if path.startswith("/media/music/"):
+            try:
+                file = self.server.production.music_path(path.removeprefix("/media/music/"))
+                if not file.is_file():
+                    return self._json(404, {"error": "Música não encontrada"})
+                body = file.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", mimetypes.guess_type(file.name)[0] or "application/octet-stream")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            except (ValueError, OSError):
+                return self._json(404, {"error": "Música não encontrada"})
         if path == "/api/palpites":
             return self._json(200, {"items": self.server.predictions.status()})
         if path == "/api/audit":
@@ -263,13 +294,20 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(415, {"error": "Envie JSON"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = 12 * 1024 * 1024 if path in {"/api/palpites/parse", "/api/capture"} else 65536
+            limit = (28 * 1024 * 1024 if path == "/api/music" else
+                     12 * 1024 * 1024 if path in {"/api/palpites/parse", "/api/capture", "/api/capture/test"} else 65536)
             if not 0 < size <= limit:
                 raise ValueError("Tamanho da solicitação inválido")
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Objeto JSON esperado")
-            if path == "/api/capture":
+            if path == "/api/capture/test":
+                out = recognition_test(data)
+            elif path == "/api/production":
+                out = self.server.production.write(data)
+            elif path == "/api/music":
+                out = self.server.production.import_music(data.get("name"), data.get("payload"))
+            elif path == "/api/capture":
                 out=process_capture(self.server.store,data.get("event_id"),data.get("kind"),decode_payload(data.get("payload")),data.get("source"))
             elif path == "/api/palpites/parse":
                 if data.get("pdf"):
@@ -334,6 +372,17 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/screen":
                 self.server.store.set_screen_mode(data.get("mode"))
                 out = {"ok": True}
+            elif path in {"/api/obs/connect", "/api/obs/config"}:
+                safe_config = self.server.obs.configure(data)
+                updated = {**self.server.config, "obs": safe_config}
+                if self.server.config_path:
+                    persist_config(self.server.config_path, updated)
+                self.server.config = updated
+                out = self.server.obs.connect() if path.endswith("/connect") else {"ok": True, "config": safe_config}
+            elif path == "/api/obs/disconnect":
+                self.server.obs_manual_scene = None
+                out = self.server.obs.disconnect()
+                self.server.obs_sync_status = {"status": "desconectado"}
             elif path == "/api/obs/scene":
                 name = data.get("name")
                 if not isinstance(name, str):
