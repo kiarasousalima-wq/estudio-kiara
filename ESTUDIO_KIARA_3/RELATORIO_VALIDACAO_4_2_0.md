@@ -36,3 +36,11 @@ O pacote V6 foi usado como base de comparação. 34 dos 47 arquivos de programa 
 Não declarar todos os 163 requisitos concluídos. A evidência acima comprova os fluxos especificados, com os limites indicados.
 
 Revisão independente: corrigidas listas rotuladas de grupos, duplicidade/sobreposição do áudio de encerramento e recuperação de configuração visual corrompida com preservação do arquivo original.
+
+## Publicação e Windows concluídos
+Release: https://github.com/kiarasousalima-wq/estudio-kiara/releases/tag/kiara3-v7
+CI: https://github.com/kiarasousalima-wq/estudio-kiara/actions/runs/46217711581
+Windows Server2025 / CPython3.12 x64:5 testes de runtime e14 do instalador, incluindo atalho COM real em desktop temporário; instalação/importação de motores e Tesseract concluídas. CI Windows não baixa o modelo de voz nem testa OBS real.
+Linux CI:157 testes,5 ignorados por condições opcionais;10 cenários da tela pública aprovados. A execução local com OCR/modeloWAV teve157 testes,1 ignorado exclusivamente Windows.
+Pacote público55 arquivos, SHA256 `964dee98dca8e1a4b3af30e5583f955d3621749e0a5811a3c953845167a5a048`.
+Atualizador remoto real testado:4.1.1→4.2.0; cinco arquivos privados de ensaio preservados, ponteiro do atalho atualizado, pasta anterior intacta. O pacote completo também foi extraído e iniciado em ambiente isolado:versão4.2.0 e14 regras de agenda.

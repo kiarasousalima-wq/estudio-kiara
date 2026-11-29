@@ -26,7 +26,7 @@ A base 4.1.1 contém servidor, agenda, captura contínua, sete posições, BINGO
 - [x] 6. painel.html / central.css / palpites.js: navegação lateral por tarefa, sem juntar teste com produção; cards de animais/modalidades e resumo pesquisável. Preservar IDs usados pelo núcleo.
 - [x] 7. server.py: integrar rotas com validação, token, persistência sem segredos e sincronização OBS dinâmica. Testes HTTP e regressões.
 - [x] 8. Verificação: suíte Python, renderização Node, navegador real, regressão sete prêmios/modes/BINGO; validar pacote e atualização, registrar limitações.
-- [ ] 9. Publicar versão única após verificações e gerar pacote completo com instruções em português.
+- [x] 9. Publicar versão única após verificações e gerar pacote completo com instruções em português.
 
 ## Foco da revisão
 Datas/anos em narrativa; animal escrito com erro mas grupo explícito; passe em grupos versus dezenas; OBS ausente/autenticação recusada; instalação numa pasta com espaços; laboratório sem motor/modelo; preservar dados reais; prévia sem duplicar áudio.
