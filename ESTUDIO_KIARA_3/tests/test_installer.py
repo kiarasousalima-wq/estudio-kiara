@@ -16,7 +16,7 @@ class InstallerTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="kiara installer ")
         self.addCleanup(self.temporary.cleanup)
-        self.home = Path(self.temporary.name)
+        self.home = Path(self.temporary.name).resolve()
         self.source = self.home / "pacote extraido"
         self.target = self.home / "instalacao local" / "programa"
         self.source.mkdir()

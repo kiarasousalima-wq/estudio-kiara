@@ -6,6 +6,7 @@ on:
       - 'publicacao3/LATEST3.json'
       - 'publicacao3/ESTUDIO_KIARA_3_V*.zip'
       - '.github/workflows/publicar3.yml'
+      - 'ESTUDIO_KIARA_3/tests/**'
   workflow_dispatch:
 permissions:
   contents: write
