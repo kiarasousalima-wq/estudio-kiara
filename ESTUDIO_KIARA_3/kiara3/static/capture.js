@@ -39,7 +39,11 @@
     if (!panel || panel.dataset.mounted) return;
     panel.dataset.mounted = 'true';
     panel.innerHTML = `
-      <h2>Captura contínua de voz e tela</h2>
+      <h2>Acompanhar sorteio ao vivo · voz e OCR</h2>
+      <p>Cada prêmio reconhecido entra como PROVISÓRIO durante o anúncio; não é necessário esperar a lista completa. Os sites conferem e corrigem depois.</p>
+      <label>Canal de origem<select data-cap="channel"><option value="">Escolha um dos canais indicados</option></select></label>
+      <a data-cap="channel-link" class="button secondary" target="_blank" rel="noopener noreferrer" hidden>Abrir transmissões do canal ↗</a>
+      <p>Abra a transmissão ativa e, abaixo, escolha a aba dela com o áudio compartilhado. Selecione a extração correspondente.</p>
       <p>Compartilhe uma aba/janela autorizada. OCR e voz registram prêmios provisórios com origem; a confirmação continua dependendo das fontes.</p>
       <label>Extração inicial (modalidade, data e horário)<select data-cap="event"><option value="">Selecione uma extração de hoje</option></select></label>
       <label>Origem da transmissão (opcional)<input data-cap="source" maxlength="90" placeholder="Preenchida automaticamente pela aba/janela compartilhada"></label>
@@ -53,7 +57,7 @@
       <label>Largura <input type="number" data-cap="w" min="1" max="100" value="100"></label>
       <label>Altura <input type="number" data-cap="h" min="1" max="100" value="100"></label>
       <small>Recorte somente a tabela de prêmios, incluindo a posição de cada número.</small></fieldset>
-      <div><button type="button" data-cap="start">Escolher aba/janela e iniciar</button>
+      <div><button type="button" data-cap="start">Escolher aba e acompanhar sorteio</button>
       <button type="button" data-cap="stop" disabled>Parar captura</button>
       <button type="button" data-cap="refresh">Atualizar diagnóstico e extrações</button></div>
       <p data-cap="status" role="status" aria-live="polite">Carregando diagnóstico local…</p>
@@ -80,8 +84,15 @@
     }
     const label = e => `${({ rio: 'Rio', look: 'Look Goiás', federal: 'Federal' })[e.game] || e.game} · ${day(e.draw_at)} ${String(e.draw_at).slice(11, 16)} · ${e.label}`;
     async function refresh() {
-      const results = await Promise.all([api('/api/state'), api('/api/capture/status')]);
+      const results = await Promise.all([api('/api/state'), api('/api/capture/status'), api('/api/live-channels')]);
       state = results[0]; diagnostics = results[1];
+      const channelValue = el('channel').value;
+      el('channel').replaceChildren(new Option('Escolha um dos canais indicados', ''));
+      for(const channel of results[2].items || []) {
+        const option = new Option(channel.name, channel.id);
+        option.dataset.url = channel.url; el('channel').append(option);
+      }
+      if([...el('channel').options].some(o=>o.value===channelValue))el('channel').value=channelValue;
       const value = el('event').value;
       el('event').replaceChildren(new Option('Selecione uma extração de hoje', ''));
       for (const event of (state.events || []).filter(e => day(e.draw_at) === day(state.now) && !e.canceled_at && incomplete(e))) {
@@ -282,6 +293,12 @@
         }
       } catch (error) { stop(`Não foi possível iniciar: ${error.message}`); }
     }
+    el('channel').addEventListener('change',()=>{
+      const option=el('channel').selectedOptions[0], link=el('channel-link');
+      if(!option?.dataset.url){link.hidden=true;link.removeAttribute('href');return;}
+      link.href=option.dataset.url;link.hidden=false;
+      if(!active&&!opening)el('source').value=option.textContent;
+    });
     el('start').addEventListener('click', start);
     el('stop').addEventListener('click', () => stop());
     el('refresh').addEventListener('click', () => refresh().catch(error => { el('status').textContent = `Falha no diagnóstico: ${error.message}`; }));

@@ -10,7 +10,28 @@ on:
 permissions:
   contents: write
 jobs:
+  windows-capture:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: 'x64'
+      - name: Testar preparador e motores no Windows
+        working-directory: ESTUDIO_KIARA_3
+        shell: pwsh
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Kiara teste Local'
+          python -m unittest discover -s tests -p test_runtime_setup.py -q
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python PREPARAR_AMBIENTE.py --capture --ocr-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $runtime = Join-Path $env:LOCALAPPDATA 'PalpitesHojeDaKiara/runtime-py312/Scripts/python.exe'
+          & $runtime -c "from faster_whisper import WhisperModel; import onnxruntime, av, pypdf; print('Runtime Windows e motores carregados')"
+          exit $LASTEXITCODE
   release:
+    needs: windows-capture
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,4 +54,4 @@ jobs:
             echo "Release $tag já existe."
             exit 0
           fi
-          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Palpites Hoje da Kiara 4.1.0" --notes "Atualização V4.1.0: sete prêmios com conferência por posição, palpites PDF/BINGO, captura local voz/OCR e encerramento audiovisual original. Arquivos pessoais e artes não estão incluídos."
+          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "Palpites Hoje da Kiara 4.1.1" --notes "Correção pontual 4.1.1: runtime CPython 3.12 x64 dedicado, preparação de voz por duplo clique, remoção da mesa duplicada e atalhos de canais para captura individual ao vivo. Arquivos pessoais e artes não estão incluídos."

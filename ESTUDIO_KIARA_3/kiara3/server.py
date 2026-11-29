@@ -22,6 +22,7 @@ from .obs import OBS
 from .sources import Poller, upgrade_default_sources
 from .stats import StatsFeed
 from .storage import Store
+from .live_channels import LIVE_CHANNELS
 from .predictions import Predictions, extract_pdf, parse_text
 from .capture import capture_status, decode_payload, process_capture
 from . import __version__
@@ -222,6 +223,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, dict(info, installed=__version__))
             except Exception as exc:
                 return self._json(200, {"error": str(exc)[:160], "installed": __version__})
+        if path == "/api/live-channels":
+            return self._json(200, {"items": LIVE_CHANNELS})
         if path == "/api/capture/status":
             return self._json(200, capture_status())
         if path == "/api/palpites":
