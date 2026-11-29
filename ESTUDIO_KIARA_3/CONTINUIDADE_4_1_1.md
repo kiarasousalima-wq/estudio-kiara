@@ -32,3 +32,5 @@ Conferir diff sobre4.1.0, testes de runtime/Windows wheels, regressão sete prê
 Fechar o programa, atualizar e abrir a pasta nova. Duplo clique em INSTALAR_CAPTURA.bat agora prepara voz/modelo por padrão e usa o mesmo runtime do inicializador. O Python3.15t do computador permanece instalado; o programa seleciona/instala CPython3.12x64 padrão em paralelo e cria ambiente dedicado fora da pasta da versão. Logs em dados/instalacao_captura.log e dados/inicializacao.log.
 
 Na aba Palpites e captura, escolher canal → Abrir transmissões → abrir a live ativa → escolher extração e compartilhar a aba com áudio. A leitura registra provisórios individualmente; sites confirmam depois. O usuário precisa autorizar o compartilhamento de aba no navegador. Não existe promessa de resultado antes de ser narrado, nem medição de atraso de uma live real nesta entrega.
+
+O primeiro ensaio Windows instalou e importou os motores corretamente, mas o progresso Unicode do winget causou UnicodeEncodeError no consolecp1252. Corrigida a configuração de saída para substituir símbolos não suportados, preservando logUTF8; teste de regressão específico adicionado.

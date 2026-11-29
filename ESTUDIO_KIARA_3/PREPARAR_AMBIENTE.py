@@ -55,9 +55,10 @@ def run(command, log):
     log.write(description + '\n'); log.flush()
     process = subprocess.Popen([str(x) for x in command], cwd=ROOT, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
-    for line in process.stdout:
-        print(line, end='', flush=True)
-        log.write(line); log.flush()
+    with process.stdout:
+        for line in process.stdout:
+            print(line, end='', flush=True)
+            log.write(line); log.flush()
     code = process.wait()
     if code:
         raise RuntimeError(f'Etapa terminou com código {code}. Veja o log de instalação.')
@@ -111,7 +112,16 @@ def ensure_ocr(log):
         print('OCR não preparado: ' + str(exc) + ' A voz pode continuar disponível.')
 
 
+def configure_console():
+    # winget emits Unicode progress bars even on a cp1252 Windows console.
+    # Preserve native console encoding, replacing only unsupported glyphs.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(errors='replace')
+
+
 def main(argv=None):
+    configure_console()
     parser = argparse.ArgumentParser()
     parser.add_argument('--run', action='store_true')
     parser.add_argument('--capture', action='store_true')

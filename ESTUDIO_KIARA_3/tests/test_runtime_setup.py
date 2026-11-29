@@ -1,4 +1,7 @@
 import unittest
+import io
+import contextlib
+import sys
 from pathlib import Path
 from unittest.mock import patch
 import PREPARAR_AMBIENTE as setup
@@ -19,3 +22,12 @@ class RuntimeSetupTests(unittest.TestCase):
   self.assertIn('--capture %*',(root/'INSTALAR_CAPTURA.bat').read_text())
  def test_runtime_lives_outside_release_folder(self):
   with patch.dict('os.environ',{'LOCALAPPDATA':'C:/Local'}):self.assertEqual(setup.runtime_dir(),Path('C:/Local/PalpitesHojeDaKiara/runtime-py312'))
+
+class WindowsConsoleTests(unittest.TestCase):
+ def test_unicode_progress_does_not_crash_legacy_console(self):
+  data=io.BytesIO();stream=io.TextIOWrapper(data,encoding='cp1252',errors='strict')
+  with contextlib.redirect_stdout(stream):
+   setup.configure_console()
+   setup.run([sys.executable,'-c',"print('progress \u2588\u2588')"],io.StringIO())
+   stream.flush()
+  self.assertIn(b'progress ??',data.getvalue())
