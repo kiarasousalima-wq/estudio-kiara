@@ -65,15 +65,29 @@ def extract_verified(path,root):
     escaped=str(exe).replace("'","''")
     script=f"$ErrorActionPreference='Stop'; (Get-AuthenticodeSignature -FilePath '{escaped}').Status.ToString()"
     encoded=base64.b64encode(script.encode("utf-16-le")).decode("ascii")
-    result=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-EncodedCommand",encoded],
-                          capture_output=True,text=True,timeout=60)
-    if result.returncode!=0:
-        print("Verificacao Authenticode falhou, codigo:",result.returncode,flush=True)
-        # Diagnostic only; never accept an unverified executable.
-        if os.environ.get("GITHUB_ACTIONS")=="true":
-            print(result.stderr[:1500],flush=True)
-        raise RuntimeError("Nao foi possivel verificar assinatura OBS")
-    if result.stdout.strip()!="Valid":raise RuntimeError("Assinatura OBS invalida")
+    # GitHub pwsh can pass a PSModulePath incompatible with Windows PowerShell.
+    # Reset only the child process environment; prefer the system executable.
+    env=os.environ.copy()
+    for key in list(env):
+        if key.lower()=="psmodulepath":del env[key]
+    system=Path(os.environ.get("SystemRoot",r"C:\Windows"))/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+    candidates=[system]
+    import shutil
+    modern=shutil.which("pwsh.exe")
+    if modern:candidates.insert(0,Path(modern))
+    verified=False
+    for shell in candidates:
+        if not shell.is_file():continue
+        result=subprocess.run([str(shell),"-NoProfile","-NonInteractive","-EncodedCommand",encoded],
+                              env=env,capture_output=True,text=True,timeout=60)
+        if result.returncode==0:
+            # Never retry a completed verification with an invalid signature.
+            if result.stdout.strip()!="Valid":raise RuntimeError("Assinatura OBS invalida")
+            verified=True
+            break
+        print("Verificacao Authenticode falhou em",shell.name,"codigo:",result.returncode,flush=True)
+        if os.environ.get("GITHUB_ACTIONS")=="true":print(result.stderr[:1500],flush=True)
+    if not verified:raise RuntimeError("Nao foi possivel verificar assinatura OBS")
     print("Assinatura OBS: Valid",flush=True)
     return exe
 
