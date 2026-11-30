@@ -25,12 +25,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C desktop-original rev-parse HEAD)" = "9cc2940e4b48429b06a94dacdff42a93aff330f8"
-          base64 --decode mobile/lab052.tar.gz.b64 > lab052.tar.gz
+          python -c "import base64,pathlib,subprocess; raw=subprocess.check_output(['git','show','HEAD:mobile/lab052.tar.gz.b64']); pathlib.Path('lab052.tar.gz').write_bytes(base64.b64decode(b''.join(raw.split()),validate=True))"
           echo "bdd1b2753e0dd5edacef23eba1d7a9364be1cde1534c5d4d3264244cc72b3f9e  lab052.tar.gz" | sha256sum -c -
+          python -c "import pathlib,subprocess; pathlib.Path('mobile/verificacao.py').write_bytes(subprocess.check_output(['git','show','HEAD:mobile/verificacao.py']))"
           echo "86ecc0d39a43cf598a56ee0562912f276cc8cee04f1e920eb414c6f4adbf42c9  mobile/verificacao.py" | sha256sum -c -
           mkdir lab052
           tar -xzf lab052.tar.gz -C lab052
-          base64 --decode mobile/lab05445.tar.gz.b64 > lab05445.tar.gz
+          python -c "import base64,pathlib,subprocess; raw=subprocess.check_output(['git','show','HEAD:mobile/lab05445.tar.gz.b64']); pathlib.Path('lab05445.tar.gz').write_bytes(base64.b64decode(b''.join(raw.split()),validate=True))"
           echo "a6ebea067b9717e0f2dd03f444bc9c722e68020b4d172582226ed82c56493f7c  lab05445.tar.gz" | sha256sum -c -
           tar -xzf lab05445.tar.gz -C lab052
           python mobile/patch054411_fixture.py desktop-original/ESTUDIO_KIARA_3/kiara3/server.py
@@ -49,6 +50,9 @@ jobs:
           $exe = Get-ChildItem -LiteralPath $root -Filter obs64.exe -File -Recurse | Select-Object -First 1
           if (-not $exe) { throw 'Portable executable missing' }
           $base = $exe.Directory.Parent.Parent.FullName
+          $signature = Get-AuthenticodeSignature -FilePath $exe.FullName
+          Write-Host "OBS executable signature status: $($signature.Status)"
+          if ($signature.Status -ne 'Valid') { throw 'OBS executable signature not validated' }
           $config = Join-Path $base 'config/obs-studio'
           New-Item -ItemType Directory -Force $config | Out-Null
           $env:KIARA_OBS_ISOLATED_CI = '1'
