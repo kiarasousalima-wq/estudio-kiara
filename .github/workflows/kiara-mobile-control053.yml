@@ -1,0 +1,51 @@
+name: Kiara Mobile 0.5.3 - Central de ensaio
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['mobile/control053.py', 'mobile/ControlLabActivity.java', '.github/workflows/kiara-mobile-control053.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir fonte aprovada e extrair
+        run: |
+          base64 --decode mobile/kiara-mobile-0.2.zip.b64 > "$RUNNER_TEMP/kiara.zip"
+          echo "3f198bc44d3adda178070dd6810c6f59a3c577e7424f76085e6ac307dd83cac2  $RUNNER_TEMP/kiara.zip" | sha256sum -c -
+          unzip -t "$RUNNER_TEMP/kiara.zip"
+          unzip -q "$RUNNER_TEMP/kiara.zip" -d "$RUNNER_TEMP/mobile"
+          python3 mobile/visual03.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/character04.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/control053.py "$RUNNER_TEMP/mobile/KIARA_MOBILE" mobile/ControlLabActivity.java
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: SDK e compilacao
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle --no-daemon -p "$RUNNER_TEMP/mobile/KIARA_MOBILE" :app:assembleDebug
+      - name: Verificar assinatura e copiar APK
+        run: |
+          mkdir -p out
+          cp "$RUNNER_TEMP/mobile/KIARA_MOBILE/app/build/outputs/apk/debug/app-debug.apk" out/KIARA_MOBILE_0_5_3_ENSAIO.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose out/KIARA_MOBILE_0_5_3_ENSAIO.apk
+          cd out
+          sha256sum KIARA_MOBILE_0_5_3_ENSAIO.apk > SHA256.txt
+          cat SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_MOBILE_0_5_3_ENSAIO
+          path: out/
+          if-no-files-found: error
