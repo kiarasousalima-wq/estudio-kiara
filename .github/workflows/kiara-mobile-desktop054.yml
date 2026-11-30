@@ -1,0 +1,32 @@
+name: Kiara Mobile 05.4 - Integracao desktop isolada
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['mobile/test054_desktop.py', '.github/workflows/kiara-mobile-desktop054.yml']
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 9cc2940e4b48429b06a94dacdff42a93aff330f8
+          path: desktop-original
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Confirmar base e executar ensaio
+        shell: bash
+        run: |
+          test "$(git -C desktop-original rev-parse HEAD)" = "9cc2940e4b48429b06a94dacdff42a93aff330f8"
+          PYTHONPATH="$PWD/desktop-original/ESTUDIO_KIARA_3" python -u mobile/test054_desktop.py 2>&1 | tee desktop054-test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_DESKTOP_054_RELATORIO
+          path: desktop054-test.log
+          if-no-files-found: warn
