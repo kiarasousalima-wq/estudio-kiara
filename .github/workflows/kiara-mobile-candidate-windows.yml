@@ -1,0 +1,95 @@
+name: Kiara Mobile - pacote candidato Windows
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['.github/workflows/kiara-mobile-candidate-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 9cc2940e4b48429b06a94dacdff42a93aff330f8
+          path: desktop-original
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Preparar codigo original e laboratorio verificado
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C desktop-original rev-parse HEAD)" = "9cc2940e4b48429b06a94dacdff42a93aff330f8"
+          python -c "import base64,pathlib,subprocess; raw=subprocess.check_output(['git','show','HEAD:mobile/lab052.tar.gz.b64']); pathlib.Path('lab052.tar.gz').write_bytes(base64.b64decode(b''.join(raw.split()),validate=True))"
+          echo "bdd1b2753e0dd5edacef23eba1d7a9364be1cde1534c5d4d3264244cc72b3f9e  lab052.tar.gz" | sha256sum -c -
+          python -c "import pathlib,subprocess; pathlib.Path('mobile/verificacao.py').write_bytes(subprocess.check_output(['git','show','HEAD:mobile/verificacao.py']))"
+          echo "86ecc0d39a43cf598a56ee0562912f276cc8cee04f1e920eb414c6f4adbf42c9  mobile/verificacao.py" | sha256sum -c -
+          mkdir lab052
+          tar -xzf lab052.tar.gz -C lab052
+          python -c "import base64,pathlib,subprocess; raw=subprocess.check_output(['git','show','HEAD:mobile/lab05445.tar.gz.b64']); pathlib.Path('lab05445.tar.gz').write_bytes(base64.b64decode(b''.join(raw.split()),validate=True))"
+          echo "a6ebea067b9717e0f2dd03f444bc9c722e68020b4d172582226ed82c56493f7c  lab05445.tar.gz" | sha256sum -c -
+          tar -xzf lab05445.tar.gz -C lab052
+          python mobile/patch054411_fixture.py desktop-original/ESTUDIO_KIARA_3/kiara3/server.py
+          python -m pip install 'websockets==14.2'
+      - name: Montar pacote independente e verificar OBS real
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $kit = Join-Path $env:GITHUB_WORKSPACE 'KIT_KIARA_OBS_HOMOLOGACAO'
+          New-Item -ItemType Directory -Force "$kit\desktop","$kit\lab052","$kit\mobile" | Out-Null
+          Copy-Item -Recurse 'desktop-original\ESTUDIO_KIARA_3\kiara3' "$kit\desktop"
+          Copy-Item 'lab052\*.py' "$kit\lab052"
+          Copy-Item 'mobile\*.py' "$kit\mobile"
+          @'
+          @echo off
+          cd /d "%~dp0"
+          set "PYTHONPATH=%~dp0desktop;%~dp0lab052;%~dp0mobile"
+          python -m venv "%~dp0.venv"
+          if errorlevel 1 goto erro
+          "%~dp0.venv\Scripts\python.exe" -m pip install websockets==14.2
+          if errorlevel 1 goto erro
+          "%~dp0.venv\Scripts\python.exe" -c "import isolated_candidate; isolated_candidate.main()"
+          goto fim
+          :erro
+          echo Falha ao preparar Python. Nenhum sistema principal alterado.
+          :fim
+          pause
+          '@ | Set-Content "$kit\ABRIR_HOMOLOGACAO.bat" -Encoding ascii
+          @'
+          HOMOLOGACAO ISOLADA. NAO E ATUALIZACAO DA VERSAO PRINCIPAL.
+          1. Abra a rota de teste 8444 com o ABRIR_ROTA_TESTE.bat anterior.
+          2. Execute ABRIR_HOMOLOGACAO.bat. Confirme S e informe o e-mail Tailscale.
+          3. O OBS portatil oficial sera baixado e verificado (150 MB). Nao instala sobre o OBS existente.
+          4. Use o mesmo Kiara HTTPS Ensaio 0.5.4: endereco privado e chave temporaria.
+          5. Consulte o estado; confirme emergencia e depois consulte de novo e confirme OBS automatico.
+          6. A segunda janela OBS deve mostrar KIARA-TESTE-AUTO, sem transmitir nem gravar.
+          7. Encerre a homologacao com Ctrl+C no terminal e feche somente a rota de teste 8444.
+          O APK ainda usa a palavra simulacao: apenas as cenas vazias do OBS isolado mudam de verdade.
+          O banco 4.2.1 deste teste e temporario. A live principal nao e controlada.
+          Requisitos: Python 3.11, Tailscale conectado e internet. Nao use em live ativa.
+          '@ | Set-Content "$kit\LEIA.txt" -Encoding utf8
+          $zip = Join-Path $env:RUNNER_TEMP 'OBS-Studio-30.0.2.zip'
+          curl.exe --fail --location --retry 2 --output "$zip" 'https://github.com/obsproject/obs-studio/releases/download/30.0.2/OBS-Studio-30.0.2.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          $env:PYTHONPATH = "$kit\desktop;$kit\lab052;$kit\mobile"
+          python -u "$kit\mobile\test_candidate_windows.py" "$zip" 2>&1 | Tee-Object -FilePath candidate-windows.log
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate test failed' }
+          Compress-Archive -Path "$kit\*" -DestinationPath KIARA_OBS_HOMOLOGACAO_WINDOWS.zip
+          Get-FileHash KIARA_OBS_HOMOLOGACAO_WINDOWS.zip -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: KIARA_OBS_HOMOLOGACAO_WINDOWS
+          path: KIARA_OBS_HOMOLOGACAO_WINDOWS.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_OBS_HOMOLOGACAO_RELATORIO
+          path: candidate-windows.log
+          if-no-files-found: warn
