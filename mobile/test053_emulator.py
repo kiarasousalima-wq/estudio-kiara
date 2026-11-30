@@ -12,20 +12,34 @@ def tree():
     adb("shell","uiautomator","dump","/sdcard/kiara_lab.xml")
     xml=adb("shell","cat","/sdcard/kiara_lab.xml")
     return ET.fromstring(xml[xml.index("<?xml"):])
-def wait(text, enabled=None, timeout=35, clickable=None):
+def matches(n, text, enabled=None, clickable=None, resource=None):
+    actual=n.get("text","").strip().casefold()
+    wanted=text.strip().casefold()
+    if resource is not None:
+        match=n.get("resource-id")==resource and actual==wanted
+    else:
+        match=actual==wanted or (len(wanted)>12 and actual.startswith(wanted))
+    return match and (enabled is None or n.get("enabled")==str(enabled).lower()) and (clickable is None or n.get("clickable")==str(clickable).lower())
+def wait(text, enabled=None, timeout=35, clickable=None, resource=None):
     end=time.monotonic()+timeout
+    observed=[]
     while time.monotonic()<end:
         try:
-            for n in tree().iter("node"):
-                if (n.get("text","")==text or (n.get("text","").startswith(text) and len(text)>12)) and (enabled is None or n.get("enabled")==str(enabled).lower()) and (clickable is None or n.get("clickable")==str(clickable).lower()):
+            nodes=list(tree().iter("node"))
+            # Only print resource identifiers and metadata, never user input or secret text.
+            observed=[(n.get("resource-id"),n.get("class"),n.get("enabled"),n.get("clickable")) for n in nodes if n.get("class") in ("android.widget.Button","android.widget.TextView")]
+            for n in nodes:
+                if matches(n,text,enabled,clickable,resource):
                     return n
         except (ValueError,ET.ParseError,subprocess.SubprocessError): pass
         time.sleep(.5)
-    raise AssertionError("Interface não mostrou: "+text)
+    raise AssertionError("Interface não mostrou: "+text+"; IDs/classes observados: "+repr(observed))
 def tap_node(n):
     x,y,X,Y=map(int,re.findall(r"\d+",n.get("bounds","")))
     adb("shell","input","tap",str((x+X)//2),str((y+Y)//2))
 def tap(text): tap_node(wait(text,True,clickable=True))
+def dialog_button(text, positive):
+    tap_node(wait(text,True,clickable=True,resource="android:id/button1" if positive else "android:id/button2"))
 def passed(name):
     checks.append(name);print("PASS:",name,flush=True)
 def state():
@@ -60,24 +74,24 @@ def main():
     fill_key(lab.secret)
     consult();passed("autenticação válida")
     tap("Simular ativação de emergência")
-    wait("Confirmar simulação");tap("Cancelar")
+    wait("Confirmar simulação");dialog_button("Cancelar",False)
     wait("Simulação cancelada.")
     assert state()[1]==0 and not state()[0]["hold"];passed("cancelamento sem execução")
     tap("Simular ativação de emergência")
-    tap("Confirmar simulação")
+    dialog_button("Confirmar simulação",True)
     wait("Simulação verificada.")
     wait("Simular ativação de emergência",False)
     assert state()[0]["hold"] and state()[1]==1;passed("emergência simulada confirmada uma vez")
     consult()
     tap("Simular OBS automático")
-    tap("Confirmar simulação")
+    dialog_button("Confirmar simulação",True)
     wait("Simulação verificada.")
     assert state()[0]["obs"]=="automatico" and state()[1]==2;passed("OBS automático simulado")
     consult()
     tap("Simular ativação de emergência")
     wait("Confirmar simulação")
     with lab.lock:lab.backend.fault="lost_reply"
-    tap("Confirmar simulação")
+    dialog_button("Confirmar simulação",True)
     wait("Resultado não confirmado.")
     wait("Simular ativação de emergência",False)
     time.sleep(4)
