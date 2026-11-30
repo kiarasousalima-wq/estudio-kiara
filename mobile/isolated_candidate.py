@@ -218,7 +218,8 @@ def main():
     print("Homologacao encerrada. Feche a rota temporaria 8444.")
 
 if __name__=="__main__":
-    try:main()
+    import isolated_candidate as entry
+    try:entry.main()
     except KeyboardInterrupt:print("Encerrado.")
     except Exception as e:
         print("Homologacao interrompida:",type(e).__name__)
