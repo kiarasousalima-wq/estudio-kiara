@@ -5,7 +5,7 @@ import os
 import time
 import unittest
 from kiara3.obs import OBS
-from test054412_combined_session import CombinedTests
+import test054412_combined_session as combined
 
 PORT=4465
 COLLECTION="KIARA-HOMOLOGACAO"
@@ -52,6 +52,30 @@ def prepare_isolated_obs():
     client.scene(MANUAL)
     return client
 
+def require_inactive(client, ws):
+    # Only the isolated OBS/WebSocket version used by this CI is permitted
+    # to classify code 604 for the two optional output types as unavailable.
+    version=client._exchange(ws,"GetVersion").get("obsWebSocketVersion")
+    for name in ("GetStreamStatus","GetRecordStatus","GetReplayBufferStatus","GetVirtualCamStatus"):
+        try:
+            reply=client._exchange(ws,name)
+        except RuntimeError as exc:
+            if (version=="5.3.4" and name in ("GetReplayBufferStatus","GetVirtualCamStatus")
+                    and str(exc)==f"OBS recusou o comando {name} (código 604). Confira a cena e as permissões no OBS."):
+                print("CI only: optional output unavailable:",name,flush=True)
+                continue
+            raise
+        if reply.get("outputActive") is not False:
+            raise RuntimeError("active or unknown output: "+name)
+    outputs=client._exchange(ws,"GetOutputList").get("outputs")
+    if not isinstance(outputs,list):
+        raise RuntimeError("output list invalid")
+    for output in outputs:
+        if not isinstance(output,dict) or not isinstance(output.get("outputName"),str):
+            raise RuntimeError("invalid output")
+        if client._exchange(ws,"GetOutputStatus",{"outputName":output["outputName"]}).get("outputActive") is not False:
+            raise RuntimeError("listed output active or unknown")
+
 class GuardedOBS(OBS):
     """Only permitted scenes in a fixed isolated CI collection. No output control."""
     def __init__(self):
@@ -64,9 +88,7 @@ class GuardedOBS(OBS):
             raise RuntimeError("wrong OBS port")
         if self._exchange(ws,"GetSceneCollectionList").get("currentSceneCollectionName")!=COLLECTION:
             raise RuntimeError("wrong OBS collection")
-        for name in ("GetStreamStatus","GetRecordStatus","GetReplayBufferStatus","GetVirtualCamStatus"):
-            if self._exchange(ws,name).get("outputActive") is not False:
-                raise RuntimeError("active or unknown output")
+        require_inactive(self,ws)
         scenes=self._exchange(ws,"GetSceneList")
         if not {MANUAL,AUTO}.issubset({x.get("sceneName") for x in scenes.get("scenes",[])}):
             raise RuntimeError("test scenes absent")
@@ -81,7 +103,8 @@ class GuardedOBS(OBS):
                 ws=self._connect()
                 scenes=self.check(ws)
                 return {"connected":True,"scene":scenes["currentProgramSceneName"],"streaming":False}
-            except Exception:
+            except Exception as exc:
+                print("Guard rejected:",self._safe_error(exc),flush=True)
                 return {"connected":False,"scene":None,"streaming":False}
             finally:self._close(ws)
     def scene(self,name):
@@ -98,11 +121,11 @@ class GuardedOBS(OBS):
 
 class RealObsSmoke(unittest.TestCase):
     # Reuse the previously verified fixture HTTP/session helpers, not its tests.
-    setUp=CombinedTests.setUp
-    call=CombinedTests.call
-    prepare=CombinedTests.prepare
-    panel=CombinedTests.panel
-    post=CombinedTests.post
+    setUp=combined.CombinedTests.setUp
+    call=combined.CombinedTests.call
+    prepare=combined.CombinedTests.prepare
+    panel=combined.CombinedTests.panel
+    post=combined.CombinedTests.post
     def start_worker(self):
         import threading
         t=threading.Thread(target=self.fx.server._sync_scenes,daemon=True)
@@ -126,8 +149,9 @@ class RealObsSmoke(unittest.TestCase):
         self.assertEqual(code,200,reply)
         self.assertEqual(raw.request("GetSceneList")["currentProgramSceneName"],AUTO)
         self.assertEqual(self.call("confirmar",ticket)[0],409)
-        for name in ("GetStreamStatus","GetRecordStatus","GetReplayBufferStatus","GetVirtualCamStatus"):
-            self.assertIs(raw.request(name)["outputActive"],False)
+        ws=raw._connect()
+        try:require_inactive(raw,ws)
+        finally:raw._close(ws)
         self.assertEqual(self.post("scene",{"name":MANUAL})[0],200)
         self.assertEqual(raw.request("GetSceneList")["currentProgramSceneName"],MANUAL)
         with self.assertRaises(RuntimeError):
