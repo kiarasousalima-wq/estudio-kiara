@@ -3,11 +3,12 @@ import json
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from rota_sessao import RouteSession
+from session_stability import StableRouteSession
 from diagnostico import PORT, PUBLIC
 
 def create_private_candidate(session,host,candidate,port=PORT):
     from isolated_candidate import Candidate,OwnedOBS
-    if (type(session) is not RouteSession or not isinstance(candidate,Candidate)
+    if (type(session) not in (RouteSession,StableRouteSession) or not isinstance(candidate,Candidate)
         or candidate.route is not session or session._session._lab.backend is not candidate.backend
         or type(candidate.obs) is not OwnedOBS or candidate.fx.server.obs is not candidate.obs
         or candidate.process.poll() is not None):
