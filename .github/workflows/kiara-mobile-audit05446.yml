@@ -1,0 +1,38 @@
+name: Kiara Mobile 05.4.4.6 - Auditoria concorrencia
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['mobile/audit05446_concurrency.py', '.github/workflows/kiara-mobile-audit05446.yml']
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 9cc2940e4b48429b06a94dacdff42a93aff330f8
+          path: desktop-original
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verificar fontes e executar ensaio
+        shell: bash
+        run: |
+          set -o pipefail
+          test "$(git -C desktop-original rev-parse HEAD)" = "9cc2940e4b48429b06a94dacdff42a93aff330f8"
+          base64 --decode mobile/lab052.tar.gz.b64 > /tmp/lab052.tar.gz
+          echo "bdd1b2753e0dd5edacef23eba1d7a9364be1cde1534c5d4d3264244cc72b3f9e  /tmp/lab052.tar.gz" | sha256sum -c -
+          echo "86ecc0d39a43cf598a56ee0562912f276cc8cee04f1e920eb414c6f4adbf42c9  mobile/verificacao.py" | sha256sum -c -
+          mkdir lab052
+          tar -xzf /tmp/lab052.tar.gz -C lab052
+          PYTHONPATH="$PWD/desktop-original/ESTUDIO_KIARA_3:$PWD/lab052:$PWD/mobile" python -u mobile/audit05446_concurrency.py 2>&1 | tee audit05446.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_AUDITORIA_05446_RELATORIO
+          path: audit05446.log
+          if-no-files-found: warn
