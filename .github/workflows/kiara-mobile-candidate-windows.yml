@@ -2,7 +2,7 @@ name: Kiara Mobile - pacote candidato Windows
 on:
   push:
     branches: ['mobile/ensaio-0.2-421']
-    paths: ['.github/workflows/kiara-mobile-candidate-windows.yml', 'mobile/isolated_candidate.py', 'mobile/private_candidate_ingress.py', 'mobile/test_candidate_windows.py']
+    paths: ['.github/workflows/kiara-mobile-candidate-windows.yml', 'mobile/isolated_candidate.py', 'mobile/private_candidate_ingress.py', 'mobile/test_candidate_windows.py', 'mobile/session_stability.py', 'mobile/persistent_console.py', 'mobile/test_session_stability.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -77,6 +77,8 @@ jobs:
           curl.exe --fail --location --retry 2 --output "$zip" 'https://github.com/obsproject/obs-studio/releases/download/30.0.2/OBS-Studio-30.0.2.zip'
           if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
           $env:PYTHONPATH = "$kit\desktop;$kit\lab052;$kit\mobile"
+          python -u "$kit\mobile\test_session_stability.py" 2>&1 | Tee-Object -FilePath stability-windows.log
+          if ($LASTEXITCODE -ne 0) { throw 'Stability test failed' }
           python -u "$kit\mobile\test_candidate_windows.py" "$zip" 2>&1 | Tee-Object -FilePath candidate-windows.log
           if ($LASTEXITCODE -ne 0) { throw 'Candidate test failed' }
           Compress-Archive -Path "$kit\*" -DestinationPath KIARA_OBS_HOMOLOGACAO_WINDOWS.zip
@@ -91,5 +93,7 @@ jobs:
         if: always()
         with:
           name: KIARA_OBS_HOMOLOGACAO_RELATORIO
-          path: candidate-windows.log
+          path: |
+            candidate-windows.log
+            stability-windows.log
           if-no-files-found: warn
