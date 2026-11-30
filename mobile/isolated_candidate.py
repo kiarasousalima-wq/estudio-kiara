@@ -22,7 +22,8 @@ from test054410_obs_coordinator import ObsCoordinator
 from test054412_combined_session import CombinedBackend
 from test054416_real_obs import GuardedOBS, require_inactive, PORT, COLLECTION, MANUAL, AUTO
 from diagnostico import ts_json, private_mapping, PUBLIC
-from rota_sessao import RouteSession
+from session_stability import StableRouteSession, ts_json_utf8
+from persistent_console import serve_persistent
 from private_candidate_ingress import create_private_candidate
 
 ARCHIVE="OBS-Studio-30.0.2.zip"
@@ -189,7 +190,8 @@ class Candidate:
             raise
     def open(self,login,host,config,port=18793):
         if self.route is not None:raise RuntimeError("Sessao ja iniciada")
-        self.route=RouteSession(login,host,config,enabled=True)
+        self.route=StableRouteSession(login,host,config,enabled=True,
+                                      report=lambda reason: print('Conexao:',reason,flush=True))
         self.route._session._lab.backend=self.backend
         self.ingress=create_private_candidate(self.route,host,self,port)
         key=self.route.issue()
@@ -209,21 +211,19 @@ class Candidate:
         if self.fx:self.fx.close()
 
 def local_config(host):
-    status=ts_json("status","--json")
+    status=ts_json_utf8("status","--json")
     if status.get("BackendState")!="Running" or status.get("Self",{}).get("DNSName","").rstrip(".").lower()!=host:
-        raise RuntimeError("Identidade da rota alterada")
-    config=ts_json("serve","status","--json")
-    if not private_mapping(config,host):raise RuntimeError("Rota privada nao confirmada")
-    return config
+        return {} # explicitly disconnected or wrong host: revoke
+    return ts_json_utf8("serve","status","--json")
 
 def main():
     if os.name!="nt":raise RuntimeError("Windows necessario")
     print("HOMOLOGACAO: OBS portatil separado, cenas vazias. Nenhuma alteracao no sistema principal.")
     if input("Iniciar homologacao isolada? [S/N] ").strip().upper()!="S":return
-    status=ts_json("status","--json")
+    status=ts_json_utf8("status","--json")
     host=status.get("Self",{}).get("DNSName","").rstrip(".").lower()
     if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*\.ts\.net",host):raise RuntimeError("DNS invalido")
-    local_config(host)
+    if not private_mapping(local_config(host),host):raise RuntimeError("Rota privada nao confirmada")
     login=input("E-mail Tailscale (NAO a senha): ").strip()
     with tempfile.TemporaryDirectory(prefix="kiara-obs-homologacao-") as tmp:
         c=Candidate(Path(tmp))
@@ -231,11 +231,7 @@ def main():
             key=c.open(login,host,lambda:local_config(host))
             print("OBS REAL ISOLADO: cenas KIARA-TESTE-MANUAL e KIARA-TESTE-AUTO.")
             print("Endereco:",f"https://{host}:{PUBLIC}")
-            print("Chave temporaria (5 minutos; nao compartilhe):",key,flush=True)
-            c.ingress.timeout=.5
-            end=time.monotonic()+300
-            while time.monotonic()<end and c.process.poll() is None:
-                c.ingress.handle_request()
+            serve_persistent(c,host,key)
         finally:c.close()
     print("Homologacao encerrada. Feche a rota temporaria 8444.")
 
