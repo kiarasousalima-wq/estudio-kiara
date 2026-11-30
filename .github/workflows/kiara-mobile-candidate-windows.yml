@@ -2,7 +2,7 @@ name: Kiara Mobile - pacote candidato Windows
 on:
   push:
     branches: ['mobile/ensaio-0.2-421']
-    paths: ['.github/workflows/kiara-mobile-candidate-windows.yml']
+    paths: ['.github/workflows/kiara-mobile-candidate-windows.yml', 'mobile/isolated_candidate.py', 'mobile/private_candidate_ingress.py', 'mobile/test_candidate_windows.py']
   workflow_dispatch:
 permissions:
   contents: read
