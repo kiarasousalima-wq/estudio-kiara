@@ -1,0 +1,81 @@
+name: Kiara Mobile - OBS real Windows isolado
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['.github/workflows/kiara-mobile-realobs-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 9cc2940e4b48429b06a94dacdff42a93aff330f8
+          path: desktop-original
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Preparar codigo original e laboratorio verificado
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C desktop-original rev-parse HEAD)" = "9cc2940e4b48429b06a94dacdff42a93aff330f8"
+          base64 --decode mobile/lab052.tar.gz.b64 > lab052.tar.gz
+          echo "bdd1b2753e0dd5edacef23eba1d7a9364be1cde1534c5d4d3264244cc72b3f9e  lab052.tar.gz" | sha256sum -c -
+          echo "86ecc0d39a43cf598a56ee0562912f276cc8cee04f1e920eb414c6f4adbf42c9  mobile/verificacao.py" | sha256sum -c -
+          mkdir lab052
+          tar -xzf lab052.tar.gz -C lab052
+          base64 --decode mobile/lab05445.tar.gz.b64 > lab05445.tar.gz
+          echo "a6ebea067b9717e0f2dd03f444bc9c722e68020b4d172582226ed82c56493f7c  lab05445.tar.gz" | sha256sum -c -
+          tar -xzf lab05445.tar.gz -C lab052
+          python mobile/patch054411_fixture.py desktop-original/ESTUDIO_KIARA_3/kiara3/server.py
+          python -m pip install 'websockets==14.2'
+      - name: OBS oficial portatil e teste integrado
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'kiara-obs-portable'
+          $zip = Join-Path $env:RUNNER_TEMP 'OBS-Studio-30.0.2.zip'
+          curl.exe --fail --location --retry 2 --output "$zip" 'https://github.com/obsproject/obs-studio/releases/download/30.0.2/OBS-Studio-30.0.2.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          if ((Get-Item $zip).Length -ne 149709403) { throw 'Unexpected archive length' }
+          Get-FileHash $zip -Algorithm SHA256
+          Expand-Archive -LiteralPath $zip -DestinationPath $root
+          $exe = Get-ChildItem -LiteralPath $root -Filter obs64.exe -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw 'Portable executable missing' }
+          $base = $exe.Directory.Parent.Parent.FullName
+          $config = Join-Path $base 'config/obs-studio'
+          New-Item -ItemType Directory -Force $config | Out-Null
+          $env:KIARA_OBS_ISOLATED_CI = '1'
+          $env:KIARA_TEST_OBS_PASSWORD = python -c "import secrets; print(secrets.token_urlsafe(24))"
+          Write-Host "::add-mask::$env:KIARA_TEST_OBS_PASSWORD"
+          @"
+          [General]
+          FirstRun=true
+          [OBSWebSocket]
+          FirstLoad=false
+          ServerEnabled=true
+          ServerPort=4465
+          AlertsEnabled=false
+          AuthRequired=true
+          ServerPassword=$env:KIARA_TEST_OBS_PASSWORD
+          "@ | Set-Content -LiteralPath (Join-Path $config 'global.ini') -Encoding ascii
+          $env:PYTHONPATH = "$env:GITHUB_WORKSPACE\desktop-original\ESTUDIO_KIARA_3;$env:GITHUB_WORKSPACE\lab052;$env:GITHUB_WORKSPACE\mobile"
+          $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.Directory.FullName -ArgumentList '--portable','--multi','--disable-shutdown-check','--websocket_port','4465','--websocket_ipv4_only' -PassThru
+          try {
+            python -u mobile/test054416_real_obs.py 2>&1 | Tee-Object -FilePath obs-windows.log
+            if ($LASTEXITCODE -ne 0) { throw 'Integrated test failed' }
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_OBS_WINDOWS_RELATORIO
+          path: obs-windows.log
+          if-no-files-found: warn
