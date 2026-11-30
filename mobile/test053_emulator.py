@@ -90,6 +90,11 @@ def main():
     assert state()[1]==3;passed("chave e autorização limpas ao sair")
 lab=Lab(True)
 server=create_server(lab)
+# Preserve the exact original handler and Host validation, but use the APK's fixed port.
+from http.server import ThreadingHTTPServer
+handler=server.RequestHandlerClass
+server.server_close()
+server=ThreadingHTTPServer(('127.0.0.1',18792),handler)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 try: main()
 finally:
