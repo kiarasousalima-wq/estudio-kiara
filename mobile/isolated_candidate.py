@@ -63,10 +63,18 @@ def extract_verified(path,root):
     exe=exes[0]
     # The exact archive was already signature-checked by Windows CI.
     escaped=str(exe).replace("'","''")
-    script=f"(Get-AuthenticodeSignature -LiteralPath '{escaped}').Status.ToString()"
-    result=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",script],
-                          capture_output=True,text=True,timeout=60,check=True)
+    script=f"$ErrorActionPreference='Stop'; (Get-AuthenticodeSignature -FilePath '{escaped}').Status.ToString()"
+    encoded=base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    result=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-EncodedCommand",encoded],
+                          capture_output=True,text=True,timeout=60)
+    if result.returncode!=0:
+        print("Verificacao Authenticode falhou, codigo:",result.returncode,flush=True)
+        # Diagnostic only; never accept an unverified executable.
+        if os.environ.get("GITHUB_ACTIONS")=="true":
+            print(result.stderr[:1500],flush=True)
+        raise RuntimeError("Nao foi possivel verificar assinatura OBS")
     if result.stdout.strip()!="Valid":raise RuntimeError("Assinatura OBS invalida")
+    print("Assinatura OBS: Valid",flush=True)
     return exe
 
 def free_port():
