@@ -12,12 +12,12 @@ def tree():
     adb("shell","uiautomator","dump","/sdcard/kiara_lab.xml")
     xml=adb("shell","cat","/sdcard/kiara_lab.xml")
     return ET.fromstring(xml[xml.index("<?xml"):])
-def wait(text, enabled=None, timeout=35):
+def wait(text, enabled=None, timeout=35, clickable=None):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
         try:
             for n in tree().iter("node"):
-                if (n.get("text","")==text or (n.get("text","").startswith(text) and len(text)>12)) and (enabled is None or n.get("enabled")==str(enabled).lower()):
+                if (n.get("text","")==text or (n.get("text","").startswith(text) and len(text)>12)) and (enabled is None or n.get("enabled")==str(enabled).lower()) and (clickable is None or n.get("clickable")==str(clickable).lower()):
                     return n
         except (ValueError,ET.ParseError,subprocess.SubprocessError): pass
         time.sleep(.5)
@@ -25,7 +25,7 @@ def wait(text, enabled=None, timeout=35):
 def tap_node(n):
     x,y,X,Y=map(int,re.findall(r"\d+",n.get("bounds","")))
     adb("shell","input","tap",str((x+X)//2),str((y+Y)//2))
-def tap(text): tap_node(wait(text,True))
+def tap(text): tap_node(wait(text,True,clickable=True))
 def passed(name):
     checks.append(name);print("PASS:",name,flush=True)
 def state():
