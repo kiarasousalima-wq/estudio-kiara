@@ -1,0 +1,92 @@
+name: Kiara V9 - Validacao final do pacote
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['.github/workflows/kiara-operational-v9-final.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 9cc2940e4b48429b06a94dacdff42a93aff330f8
+          path: original
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_OPERATIONAL_ANDROID_CANDIDATE
+          run-id: 46628914130
+          github-token: ${{ github.token }}
+          path: android
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_OPERATIONAL_ANDROID_REPORT
+          run-id: 46628914130
+          github-token: ${{ github.token }}
+          path: android-report
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_OPERATIONAL_WINDOWS_REPORT
+          run-id: 46628914130
+          github-token: ${{ github.token }}
+          path: windows-report
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_V9_REGRESSION
+          run-id: 46630572769
+          github-token: ${{ github.token }}
+          path: regression
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_V9_PACKAGE_REPORT
+          run-id: 46630572769
+          github-token: ${{ github.token }}
+          path: panel
+      - name: Preservar codigo aprovado e evidencias
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          git fetch --depth=1 origin 1bf01280ecfbee602c55f5affab4673be73294d1
+          git diff --exit-code 1bf01280ecfbee602c55f5affab4673be73294d1 HEAD -- ESTUDIO_KIARA_3 mobile/operational13.py mobile/local_upgrade.py
+          if ($LASTEXITCODE -ne 0) { throw 'Validated code changed' }
+          @'
+          import pathlib,hashlib,json
+          a=json.loads(pathlib.Path('android-report/operational-android-report.json').read_text())
+          w=json.loads(pathlib.Path('windows-report/operational-windows-report.json').read_text())
+          assert len(a['checks_passed'])==a['expected']==6 and len(w['checks_passed'])==w['expected']==6
+          assert hashlib.sha256(pathlib.Path('android/KIARA_MOBILE_0_13_OPERACIONAL.apk').read_bytes()).hexdigest()==a['apk_sha256']=='60647c1ec055aebff8638af4ce8bab2c28060f3ac0e0f0c7189357465283ea21'
+          reg=pathlib.Path('regression/v9-regression.log').read_text(encoding='utf-8')
+          panel=pathlib.Path('panel/v9-admin.log').read_text(encoding='utf-8-sig')
+          assert 'Ran 187 tests' in reg and 'OK (skipped=2)' in reg
+          assert 'Ran 3 tests' in panel and 'OK' in panel and 'FAILED' not in panel
+          print('PASS: exact APK and completed prior tests preserved; only packaging check is rerun')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Evidence failed' }
+      - name: Validar instalacao lado a lado e gerar unico pacote
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH="$env:GITHUB_WORKSPACE\ESTUDIO_KIARA_3"
+          $env:PYTHONUTF8="1"
+          python -u mobile/package_operational_v9.py ESTUDIO_KIARA_3 android/KIARA_MOBILE_0_13_OPERACIONAL.apk original/ESTUDIO_KIARA_3
+          if ($LASTEXITCODE -ne 0) { throw 'Package failed' }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: KIARA_OPERACIONAL_V9_CANDIDATO
+          path: KIARA_OPERACIONAL_V9_CANDIDATO.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: KIARA_V9_FINAL_REPORT
+          path: v9-package-report.json
+          if-no-files-found: error
