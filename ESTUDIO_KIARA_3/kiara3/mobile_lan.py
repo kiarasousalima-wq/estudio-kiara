@@ -99,6 +99,7 @@ class OperationalLan(ThreadingHTTPServer):
         self.lease=StateLease(root)
         self.marker=root/"revocation.pending"
         self.revocation_fault=False
+        self.closing=False
         self.pairing=None;self.pair_deadline=0
         try:
             self.store=State(root,DPAPI())
@@ -136,16 +137,16 @@ class OperationalLan(ThreadingHTTPServer):
         pass
     def authorized(self,token):
         with self.lock:
-            return not self.revocation_fault and self.digest is not None and isinstance(token,str) and bool(re.fullmatch("[A-Za-z0-9_-]{43}",token)) and hmac.compare_digest(self.digest,hashlib.sha256(token.encode("ascii")).digest())
+            return not self.closing and not self.revocation_fault and self.digest is not None and isinstance(token,str) and bool(re.fullmatch("[A-Za-z0-9_-]{43}",token)) and hmac.compare_digest(self.digest,hashlib.sha256(token.encode("ascii")).digest())
     def new_payload(self):
         with self.lock:
-            if self.digest is not None or self.revocation_fault:raise RuntimeError("revogue primeiro")
+            if self.closing or self.digest is not None or self.revocation_fault:raise RuntimeError("revogue primeiro")
             self.pairing=secrets.token_urlsafe(32);self.pair_deadline=time.monotonic()+300
             return f"KIARA2|{self.host}|{PORT}|{self.fingerprint}|{self.pairing}"
     def pair(self,code):
         with self.lock:
             if time.monotonic()>=self.pair_deadline:self.pairing=None
-            if self.revocation_fault or self.digest is not None or self.pairing is None or not hmac.compare_digest(code,self.pairing):return None
+            if self.closing or self.revocation_fault or self.digest is not None or self.pairing is None or not hmac.compare_digest(code,self.pairing):return None
             self.pairing=None;token=secrets.token_urlsafe(32);digest=hashlib.sha256(token.encode("ascii")).digest()
             try:self.store.digest(digest)
             except Exception:return None
@@ -153,10 +154,11 @@ class OperationalLan(ThreadingHTTPServer):
     def set_control(self,enabled):
         with self.lock:
             if type(enabled) is not bool:raise ValueError("boolean required")
-            if enabled and (self.digest is None or self.revocation_fault):raise RuntimeError("pareamento obrigatorio")
+            if enabled and (self.closing or self.digest is None or self.revocation_fault):raise RuntimeError("pareamento obrigatorio")
             self.control.set_control(enabled)
     def revoke(self):
         with self.lock:
+            if self.closing:raise RuntimeError('servico encerrando')
             self.revocation_fault=True;self.digest=None;self.pairing=None
             self.control.set_control(False)
             try:
@@ -182,8 +184,10 @@ class MobileService:
     def close(self):
         if self.closed:return
         self.closed=True
-        self.lan.set_control(False)
-        with self.lan.lock:self.lan.pairing=None
+        with self.lan.lock:
+            self.lan.closing=True
+            self.lan.set_control(False)
+            self.lan.pairing=None
         self.lan.shutdown()
         self.lan.server_close()
         self.thread.join(8)
