@@ -62,7 +62,11 @@ def require_inactive(client, ws):
         except RuntimeError as exc:
             if (version=="5.3.4" and name in ("GetReplayBufferStatus","GetVirtualCamStatus")
                     and str(exc)==f"OBS recusou o comando {name} (código 604). Confira a cena e as permissões no OBS."):
-                print("CI only: optional output unavailable:",name,flush=True)
+                seen=getattr(client,"_optional_output_notices",set())
+                if name not in seen:
+                    seen.add(name)
+                    client._optional_output_notices=seen
+                    print("OBS de ensaio: recurso opcional indisponivel:",name,flush=True)
                 continue
             raise
         if reply.get("outputActive") is not False:
