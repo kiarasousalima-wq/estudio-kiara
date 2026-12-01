@@ -67,7 +67,7 @@ Candidato validado em CI; a aceitacao na instalacao fisica e indispensavel.
 """,encoding="utf-8")
     # Use original updater against a disposable actual official source tree.
     with tempfile.TemporaryDirectory(prefix="kiara-v9-test-") as tmp:
-        home=Path(tmp);base=home/"programa";shutil.copytree(original,base)
+        home=Path(tmp).resolve();base=home/"programa";shutil.copytree(original,base)
         (base/"dados").mkdir(exist_ok=True)
         data=base/"dados/kiara.sqlite3";data.write_bytes(b"opaque-db-preservation-test")
         for rel in ("kiara3/static/assets/arte-privada.bin","modelos/modelo-privado.bin","dados/production.json","kiara3/static/media/encerramento.mp4"):
@@ -77,12 +77,12 @@ Candidato validado em CI; a aceitacao na instalacao fisica e indispensavel.
         promote_install(base,home=home)
         preflight(base)
         new=upgrade(base,kit)
-        assert new==home/"ESTUDIO_KIARA_3_V9"
-        assert Path((home/"current_program.txt").read_text().strip())==new
+        assert new.samefile(home/"ESTUDIO_KIARA_3_V9"),(str(new),str(home))
+        assert Path((home/"current_program.txt").read_text().strip()).samefile(new)
         assert all(digest(base/p)==h==digest(new/p) for p,h in preserved.items())
         assert (new/"kiara3/mobile_lan.py").is_file() and not (base/"kiara3/mobile_lan.py").exists()
         promote_install(base,home=home)
-        assert Path((home/"current_program.txt").read_text().strip())==base
+        assert Path((home/"current_program.txt").read_text().strip()).samefile(base)
         assert all(digest(base/p)==h==digest(new/p) for p,h in preserved.items())
         print("PASS: existing updater preserved actual V8 tree, data, config, media and pointer rollback",flush=True)
     files=sorted(p for p in kit.rglob("*") if p.is_file())
