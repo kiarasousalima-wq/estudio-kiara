@@ -1,14 +1,5 @@
 name: Kiara - Unificacao operacional Mobile
 on:
-  push:
-    branches: ['mobile/ensaio-0.2-421']
-    paths:
-      - '.github/workflows/kiara-operational-integration.yml'
-      - 'mobile/operational13.py'
-      - 'mobile/reuse_r3_identity.py'
-      - 'mobile/test_operational_*.py'
-      - 'ESTUDIO_KIARA_3/kiara3/mobile_lan.py'
-      - 'ESTUDIO_KIARA_3/kiara3/mobile_control.py'
   workflow_dispatch:
 permissions:
   contents: read
