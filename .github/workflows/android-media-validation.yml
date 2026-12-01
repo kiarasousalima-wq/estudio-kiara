@@ -1,0 +1,50 @@
+name: Android - validar APK de personagem existente
+on:
+  push:
+    branches: [android/interface-pc]
+    paths: ['.github/workflows/android-media-validation.yml','android-app/media/emulator_media_smoke.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  validate-existing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_ANDROID_INTERFACE_INTERNAL
+          run-id: '46704389099'
+          github-token: ${{ github.token }}
+          path: apk
+      - name: Confirmar APK existente e fixtures
+        run: |
+          python3 - <<'PY'
+          import hashlib,zipfile
+          with zipfile.ZipFile('apk/app-debug.apk') as z:
+              assert z.testzip() is None
+              assert hashlib.sha256(z.read('assets/kiara/espera.mp4')).hexdigest()=='67a607dca93a93e50897d7088626396c17aedab280e213085e74645b26596088'
+              assert hashlib.sha256(z.read('assets/kiara/resultados.mp4')).hexdigest()=='f43e5c209f33915f2a10443825a4ccef79e9b31b0de47df8c6eacef5c5413ceb'
+              assert hashlib.sha256(z.read('classes.dex')).hexdigest()=='27ab710a58b52a2690368f62bb968a1f7920fa090ce7c2118ff89944218e2972'
+          PY
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: python3 android-app/media/emulator_media_smoke.py apk/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_ANDROID_MEDIA_VALIDATION
+          path: android-smoke/
+          if-no-files-found: warn
