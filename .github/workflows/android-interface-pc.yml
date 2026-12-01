@@ -24,12 +24,13 @@ jobs:
           packages: 'platform-tools'
           log-accepted-android-sdk-licenses: 'false'
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Gerar midias sinteticas de teste (nao distribuir)
+      - name: Preparar midias sinteticas verificadas (nao distribuir)
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           mkdir -p android-app/app/src/main/assets/kiara
-          ffmpeg -v error -f lavfi -i testsrc2=size=832x1024:rate=30 -t 5 -c:v libx264 -pix_fmt yuv420p -an android-app/app/src/main/assets/kiara/espera.mp4
-          ffmpeg -v error -f lavfi -i testsrc2=size=320x640:rate=30 -t 5 -c:v libx264 -pix_fmt yuv420p -an android-app/app/src/main/assets/kiara/resultados.mp4
+          cp android-app/media/fixtures/*.mp4 android-app/app/src/main/assets/kiara/
+          cd android-app/app/src/main/assets/kiara
+          echo "67a607dca93a93e50897d7088626396c17aedab280e213085e74645b26596088  espera.mp4" | sha256sum -c -
+          echo "f43e5c209f33915f2a10443825a4ccef79e9b31b0de47df8c6eacef5c5413ceb  resultados.mp4" | sha256sum -c -
       - run: gradle -p android-app --no-daemon :app:assembleDebug :app:lintDebug
       - name: Exportar ferramentas de montagem privada
         run: |
