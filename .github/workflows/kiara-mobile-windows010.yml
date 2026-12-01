@@ -1,0 +1,52 @@
+name: Kiara 0.10 - Servidor Windows integrado
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['mobile/windows010/**', '.github/workflows/kiara-mobile-windows010.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Restaurar fontes exatas do kit e verificar hash
+        shell: pwsh
+        run: |
+          @'
+          import base64, hashlib, io, tarfile
+          from pathlib import Path
+          root=Path('mobile/windows010')
+          raw=base64.b64decode(''.join((root/f'source.part0{i}.b64').read_text(encoding='ascii').strip() for i in range(5)),validate=True)
+          assert hashlib.sha256(raw).hexdigest()=='817432fd0d1929438955dcd49791f34284ff961083a821a8b9d1eb85707c226f'
+          dest=Path('windows010-exact');dest.mkdir()
+          with tarfile.open(fileobj=io.BytesIO(raw),mode='r:xz') as z:
+              assert len(z.getmembers())==14
+              for m in z.getmembers():
+                  assert m.isfile() and Path(m.name).name==m.name
+                  (dest/m.name).write_bytes(z.extractfile(m).read())
+          print('PASS: hash exato das fontes originais e 14 arquivos')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Invalid source bundle" }
+          Copy-Item mobile/windows010/test_windows_full.py windows010-exact/
+      - name: Instalar dependência de ensaio
+        run: python -m pip install -r windows010-exact/requirements.txt
+      - name: Testar servidor Windows completo
+        shell: pwsh
+        working-directory: windows010-exact
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python -u test_windows_full.py 2>&1 | Tee-Object -FilePath ../windows010-test.log
+          if ($LASTEXITCODE -ne 0) { throw "Windows integration failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiara-010-windows-full-report
+          path: windows010-test.log
+          if-no-files-found: warn
