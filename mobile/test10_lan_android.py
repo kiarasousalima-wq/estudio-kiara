@@ -93,8 +93,19 @@ def main():
             wait_text("Autorização local salva.");tap_text("Consultar ensaio");wait_text("Ensaio conectado")
             assert state["pairs"]==1 and state["reads"]==2;passed("stored authorization survives app restart")
             state["revoked"]=True;tap_text("Consultar ensaio");wait_text("Ensaio não confirmado");passed("revoked authorization refused")
-            tap_text("Remover autorização local");tap_text("Remover")
-            wait_text("Credencial local removida.");passed("local credential removal")
+            tap_text("Remover autorização local")
+            # Android alert buttons can be capitalized by the platform.
+            dialog=wait_text("Revogue também no computador")
+            import re
+            buttons=[n for n in dialog.iter("node") if n.get("resource-id")=="android:id/button1" and n.get("text","").casefold()=="remover"]
+            assert len(buttons)==1,"positive removal confirmation not identified"
+            x,y,X,Y=map(int,re.findall(r"\d+",buttons[0].get("bounds","")))
+            adb("shell","input","tap",str((x+X)//2),str((y+Y)//2))
+            wait_text("Credencial local removida.")
+            adb("shell","am","force-stop",PKG);lab()
+            wait_text("Aguardando pareamento.")
+            assert state["pairs"]==1 and state["reads"]==2
+            passed("local credential removal survives app restart")
         finally:
             Path("mobile10-test-report.json").write_text(json.dumps({"apk_sha256":EXPECTED,"checks_passed":checks,"total_expected":7,"synthetic":True,"physical_wifi":False,"windows_server":False},indent=2))
             adb("shell","am","force-stop",PKG);server.shutdown();server.server_close();thread.join(3)
