@@ -6,11 +6,11 @@ import javax.net.ssl.HttpsURLConnection;
 import org.json.*;
 
 final class OnlineClient {
- static final String BOOTSTRAP = "https://raw.githubusercontent.com/kiarasousalima-wq/estudio-kiara/refs/heads/android/interface-pc/android-app/online/bootstrap.json";
+ static final String ENDPOINT = "https://kiara-android-online.onrender.com/v1/state";
  static final class State {
-  final boolean configured, available;
+  final boolean available;
   final JSONObject data;
-  State(boolean c,boolean a,JSONObject d){configured=c;available=a;data=d;}
+  State(boolean a,JSONObject d){available=a;data=d;}
  }
  static JSONObject fetch(String address) throws Exception {
   URI uri=new URI(address);
@@ -28,13 +28,9 @@ final class OnlineClient {
   } finally {c.disconnect();}
  }
  static State load() throws Exception {
-  JSONObject config=fetch(BOOTSTRAP);
-  if(config.getInt("schema")!=1||!"kiara-android".equals(config.getString("service")))throw new IOException("Configuração incompatível");
-  String url=config.isNull("endpoint")?"":config.optString("endpoint","");
-  if(url.isEmpty())return new State(false,false,null);
-  JSONObject payload=fetch(url);
+  JSONObject payload=fetch(ENDPOINT);
   if(payload.getInt("schema")!=1||!"kiara-online".equals(payload.getString("service"))||!payload.getBoolean("ready"))throw new IOException("Serviço indisponível");
   if(payload.optJSONArray("live")==null||payload.optJSONArray("history")==null||payload.optJSONArray("agenda")==null)throw new IOException("Contrato incompleto");
-  return new State(true,true,payload);
+  return new State(true,payload);
  }
 }

@@ -1,0 +1,62 @@
+"""Test the actual APK against the public HTTPS service; no mock results."""
+import json, pathlib, re, subprocess, sys, time, xml.etree.ElementTree as ET
+OUT=pathlib.Path("android-smoke");OUT.mkdir(exist_ok=True)
+PKG="br.com.kiara.online"
+report={"package":PKG,"checks":{},"server":"https://kiara-android-online.onrender.com/v1/state"}
+def adb(*args,timeout=45):
+    return subprocess.check_output(["adb",*args],timeout=timeout)
+def ui():
+    adb("shell","uiautomator","dump","/sdcard/kiara-ui.xml")
+    return ET.fromstring(adb("shell","cat","/sdcard/kiara-ui.xml"))
+def await_text(expected,seconds=135):
+    end=time.monotonic()+seconds
+    while time.monotonic()<end:
+        try:
+            root=ui()
+            if any(expected in n.get("text","") for n in root.iter("node")): return root
+        except (subprocess.SubprocessError, ET.ParseError): pass
+        time.sleep(2)
+    raise AssertionError("Missing screen text: "+expected)
+def screenshot(name):
+    (OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
+def tap(label):
+    root=ui()
+    choices=[n for n in root.iter("node") if n.get("content-desc")==label and n.get("clickable")=="true"]
+    assert len(choices)==1, "Missing clickable tab: "+label
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",choices[0].get("bounds")))
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+def mark(name):
+    report["checks"][name]=True;print("PASS",name,flush=True)
+try:
+    adb("install","-r",sys.argv[1],timeout=90)
+    adb("shell","pm","clear",PKG)
+    adb("shell","am","start","-W","-n",PKG+"/.MainActivity")
+    await_text("Servidor online conectado",210);mark("clean_launch_real_https");screenshot("01-central")
+    for label,title,name in [("Ao vivo","Ao vivo","02-live"),("Histórico","Histórico","03-history"),("Agenda","Agenda","04-agenda"),("Mais","Sistema","05-more")]:
+        tap(label)
+        root=await_text(title,30)
+        assert any(n.get("content-desc")==label and n.get("clickable")=="true" for n in root.iter("node"))
+        if label!="Mais":await_text("Nenhum dado disponível",30)
+        screenshot(name);mark("nav_"+name)
+    tap("Central");await_text("Prévia da transmissão",30)
+    adb("shell","cmd","connectivity","airplane-mode","enable")
+    adb("shell","svc","wifi","disable")
+    adb("shell","svc","data","disable")
+    await_text("Sem internet",60);mark("offline_detected");screenshot("06-offline")
+    adb("shell","cmd","connectivity","airplane-mode","disable")
+    adb("shell","svc","wifi","enable")
+    adb("shell","svc","data","enable")
+    await_text("Servidor online conectado",210);mark("automatic_reconnection");screenshot("07-reconnected")
+    report["passed"]=True
+except Exception as exc:
+    report["passed"]=False;report["error"]=str(exc)
+    try:screenshot("failure")
+    except Exception:pass
+    raise
+finally:
+    try:
+        adb("shell","cmd","connectivity","airplane-mode","disable")
+        adb("shell","svc","wifi","enable")
+        adb("shell","svc","data","enable")
+    except Exception:pass
+    (OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))

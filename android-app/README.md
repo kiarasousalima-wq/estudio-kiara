@@ -1,2 +1,4 @@
 # Kiara Android independente
 Nova base Java/Android SDK, sem código dos APKs anteriores. Referência visual: painel PC 4.2.1. Cliente HTTPS lê configuração pública de bootstrap e, quando provisionado, endpoint do serviço. Não envia comandos nem usa PC/OBS. Configuração inicial endpoint null é intencional: não há hospedagem autorizada. O serviço inicial fornece somente contrato vazio, sem resultados inventados; não é motor de captura nem API de produção. Não distribuir APK enquanto interface, serviço e reconexão não tiverem sido validados. SDK 35, Gradle 8.9, AGP 8.7.3, Java 17.
+
+Conexão atual: endpoint HTTPS fixo do Render incorporado no cliente. Bootstrap JSON permanece como referência, não é consultado pelo aplicativo. A conexão é independente do PC. O serviço inicial ainda não recebe dados reais. O teste em emulador utiliza o endereço real e registra telas, navegação e perda/retorno de rede.

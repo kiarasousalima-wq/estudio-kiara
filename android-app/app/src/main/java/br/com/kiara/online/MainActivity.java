@@ -20,7 +20,7 @@ public final class MainActivity extends Activity {
  LinearLayout root,content,nav; TextView status,clock; ScrollView scroll;
  String[] labels={"Central","Ao vivo","Histórico","Agenda","Mais"};
  int selected=0,epoch=0; boolean active=false,busy=false;
- String connection="Conectando à internet…", detail="Consultando configuração online";
+ String connection="Conectando à internet…", detail="Consultando servidor online";
  OnlineClient.State state;
  ConnectivityManager cm; ConnectivityManager.NetworkCallback callback;
  final Runnable poll=new Runnable(){public void run(){if(active){refresh();ui.postDelayed(this,30000);}}};
@@ -37,29 +37,46 @@ public final class MainActivity extends Activity {
   nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER);nav.setPadding(dp(4),dp(4),dp(4),dp(8));nav.setBackgroundColor(PANEL);root.addView(nav);
   for(int i=0;i<labels.length;i++){final int index=i;TextView t=text(labels[i],12,INK,true);t.setGravity(Gravity.CENTER);t.setMinHeight(dp(54));t.setContentDescription(labels[i]);nav.addView(t,new LinearLayout.LayoutParams(0,-2,1));t.setOnClickListener(v->{selected=index;render();scroll.scrollTo(0,0);});}
   cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
-  callback=new ConnectivityManager.NetworkCallback(){@Override public void onAvailable(Network n){ui.post(()->{if(active)refresh();});}@Override public void onLost(Network n){ui.post(()->{if(active)refresh();});}};
+  callback=new ConnectivityManager.NetworkCallback(){
+   @Override public void onAvailable(Network n){ui.post(()->{if(active)refresh();});}
+   @Override public void onCapabilitiesChanged(Network n,NetworkCapabilities c){ui.post(()->{if(active)refresh();});}
+   @Override public void onLost(Network n){ui.post(()->{if(active)refresh();});}
+  };
   render();
  }
  @Override protected void onStart(){super.onStart();active=true;epoch++;cm.registerDefaultNetworkCallback(callback);ui.post(poll);ui.post(ticker);}
  @Override protected void onStop(){active=false;epoch++;ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
  @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
+ boolean hasInternet(){
+  Network n=cm.getActiveNetwork();
+  NetworkCapabilities c=n==null?null:cm.getNetworkCapabilities(n);
+  return c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+ }
+ void offline(){
+  if(!"Sem internet".equals(connection))epoch++;
+  state=null;connection="Sem internet";detail="Reconexão automática quando a internet voltar.";render();
+ }
  void refresh(){
-  if(!active||busy)return;busy=true;final int token=epoch;
+  if(!active)return;
+  if(!hasInternet()){offline();return;}
+  if(busy)return;
+  if(state==null){connection="Conectando à internet…";detail="Consultando servidor online";render();}
+  busy=true;final int token=epoch;
   worker.submit(()->{
    OnlineClient.State result=null;String err=null;
    try{result=OnlineClient.load();}catch(Exception e){err="Não foi possível acessar o serviço online";}
    final OnlineClient.State received=result;final String error=err;
    ui.post(()->{busy=false;if(!active||token!=epoch){if(active)refresh();return;}
+    if(!hasInternet()){offline();return;}
     state=received;
     if(error!=null){connection="Serviço indisponível";detail=error+" • nova tentativa automática";}
-    else if(!received.available){connection="Configuração online recebida";detail="Servidor de dados ainda não publicado";}
     else{connection="Servidor online conectado";detail="Dados recebidos via HTTPS. A disponibilidade de resultados depende das fontes." ;}
     render();
    });
   });
  }
  int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
- LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
+ LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
  GradientDrawable box(int color,int stroke,int r){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(r));d.setStroke(dp(1),stroke);return d;}
  TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
  void title(String kicker,String title){content.addView(text(kicker,11,PINK,true));TextView t=text(title,28,INK,true);t.setPadding(0,dp(3),0,dp(16));content.addView(t);}
