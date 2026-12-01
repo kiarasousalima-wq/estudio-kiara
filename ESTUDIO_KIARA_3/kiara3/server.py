@@ -443,6 +443,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=f"Palpites Hoje da Kiara {__version__}")
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--data", type=Path, default=Path(__file__).resolve().parents[1] / "dados")
+    parser.add_argument("--mobile-host", help="IPv4 privado: habilitar servico Mobile operacional, bloqueado por padrao")
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("Porta inválida")
@@ -463,16 +464,25 @@ def main(argv=None):
         persist_config(config_path, config)
     store = Store(args.data / "kiara.sqlite3")
     server = KiaraServer(("127.0.0.1", args.port), store, config, config_path)
-    server.start_poller()
-    print(f"Palpites Hoje da Kiara {__version__}: http://127.0.0.1:{args.port}/painel")
-    print(f"Fonte OBS (1920x1080): http://127.0.0.1:{args.port}/live")
+    mobile = None
     try:
+        if args.mobile_host:
+            from .mobile_lan import MobileService
+            mobile = MobileService(server,args.mobile_host,Path(args.data)/"mobile_operacional_v1")
+            threading.Thread(target=mobile.console,daemon=True,name="kiara-mobile-console").start()
+        server.start_poller()
+        print(f"Palpites Hoje da Kiara {__version__}: http://127.0.0.1:{args.port}/painel")
+        print(f"Fonte OBS (1920x1080): http://127.0.0.1:{args.port}/live")
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
-        store.close()
+        try:
+            if mobile is not None:
+                mobile.close()
+        finally:
+            server.server_close()
+            store.close()
 
 
 if __name__ == "__main__":
