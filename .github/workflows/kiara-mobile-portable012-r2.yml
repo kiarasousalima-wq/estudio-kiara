@@ -1,0 +1,101 @@
+name: Kiara 0.12 R2 - Python portatil Windows
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['.github/workflows/kiara-mobile-portable012-r2.yml','mobile/package012_portable_r2.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_MOBILE_012_HOMOLOGACAO_R1
+          run-id: 46614949406
+          github-token: ${{ github.token }}
+          path: artifact
+      - name: Baixar Python portatil oficial e montar pacote
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          curl.exe --fail --location --retry 2 --output python-embed.zip 'https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Python download failed' }
+          python -u mobile/package012_portable_r2.py artifact/KIARA_MOBILE_012_HOMOLOGACAO_R1.zip python-embed.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Package build failed' }
+          $sig = Get-AuthenticodeSignature 'kit-r2/runtime/python.exe'
+          Write-Host "Python signature: $($sig.Status)"
+          if ($sig.Status -ne 'Valid') { throw 'Python signature invalid' }
+      - name: Testar BAT e servidor com Python incluido, sem Python do sistema
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          import hashlib, json, os, pathlib, subprocess, tempfile, zipfile, re
+          p=pathlib.Path('KIARA_MOBILE_012_HOMOLOGACAO_R2.zip')
+          kit=pathlib.Path('R2 test with spaces').resolve()
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              for i in z.infolist():assert (kit/i.filename).resolve().is_relative_to(kit)
+              z.extractall(kit)
+          rows=(kit/'SHA256SUMS.txt').read_text(encoding='ascii').splitlines()
+          for line in rows:
+              h,n=line.split('  ',1)
+              assert hashlib.sha256((kit/n).read_bytes()).hexdigest()==h
+          assert hashlib.sha256((kit/'ANDROID/KIARA_MOBILE_0_12_OBS_ENSAIO.apk').read_bytes()).hexdigest()=='434fa3feadaed806b776bd0c9fcbea14ec90488f4da455c3720d2ef1736e284b'
+          checks=['all package hashes and exact approved APK']
+          print('PASS:',checks[-1],len(rows),'hashes',flush=True)
+          def pids():
+              output=subprocess.check_output(['tasklist','/fi','IMAGENAME eq obs64.exe','/fo','csv','/nh'],text=True,errors='replace')
+              return set(re.findall(r'"obs64.exe","(\d+)"',output,flags=re.I))
+          before=pids()
+          with tempfile.TemporaryDirectory(prefix='kiara-portable012-') as tmp:
+              root=os.environ['SystemRoot']
+              env={**os.environ,'LOCALAPPDATA':tmp,'PATH':root+'\\System32;'+root,'PYTHONPATH':'Z:\\invalid','PYTHONHOME':'Z:\\invalid'}
+              cmd=pathlib.Path(root)/'System32'/'cmd.exe'
+              r=subprocess.run([str(cmd),'/d','/c','call',str(kit/'ABRIR_HOMOLOGACAO.bat')],input=b'S\r\nH\r\nS\r\n\r\n',capture_output=True,timeout=420,env=env,cwd=kit)
+              output=r.stdout.decode('utf-8',errors='replace')
+              print(output[-4500:],flush=True)
+              print(r.stderr.decode('utf-8',errors='replace')[-2500:],flush=True)
+              assert r.returncode==0,f'launcher exit {r.returncode}'
+              assert 'OBS portatil pronto.' in output
+              assert 'Pareie o celular antes de habilitar.' in output
+              assert 'Homologacao encerrada. Sistema principal preservado.' in output
+              assert not (kit/'.venv').exists()
+              state=pathlib.Path(tmp)/'Kiara'/'Mobile012Homologacao'
+              assert (state/'identity'/'identity.dpapi').is_file()
+              archive=state/'OBS-Studio-30.0.2.zip'
+              assert hashlib.sha256(archive.read_bytes()).hexdigest()=='960c98edcafeb07a34086cda1791fb8993c8000606b2e4c5171cadcdeb0e6672'
+              assert pids()<=before
+              checks.extend(['BAT without system Python or venv','default gate and DPAPI','verified OBS cache and clean exit'])
+              for c in checks[1:]:print('PASS:',c,flush=True)
+              # Changed Python interpreter: validate relevant server contract once.
+              r=subprocess.run([str(kit/'runtime/python.exe'),'-X','utf8','-B',str(kit/'mobile/test012_candidate_windows.py'),str(archive)],env=env,timeout=180)
+              assert r.returncode==0,'embedded runtime server integration failed'
+              report=json.loads(pathlib.Path('windows012-package-report.json').read_text())
+              assert len(report['checks_passed'])==report['total_expected']==7
+              checks.append('seven server integration checks on embedded runtime')
+          pathlib.Path('portable012-report.json').write_text(json.dumps({'checks_passed':checks,'server_checks':report['checks_passed'],'package_sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'manifest_entries':len(rows),'python':'3.14.10 x64','windows_ci':True,'physical_operator_pc':False},indent=2))
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Portable validation failed' }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: KIARA_MOBILE_012_HOMOLOGACAO_R2
+          path: KIARA_MOBILE_012_HOMOLOGACAO_R2.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_MOBILE_012_R2_RELATORIO
+          path: |
+            portable012-report.json
+            windows012-package-report.json
+          if-no-files-found: warn
