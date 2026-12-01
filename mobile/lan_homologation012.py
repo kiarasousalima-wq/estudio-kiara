@@ -5,6 +5,9 @@ import os
 import socket
 import tempfile
 import threading
+import subprocess
+import shutil
+import time
 from pathlib import Path
 from contextlib import contextmanager
 from isolated_candidate import Candidate, archive_path, verified_archive, ARCHIVE
@@ -53,6 +56,44 @@ def run_server(root,candidate,host):
         thread.join(8)
         if thread.is_alive():raise RuntimeError("Servidor de ensaio nao encerrou")
 
+@contextmanager
+def disposable_root():
+    # Windows may briefly hold portable OBS files after the process exits.
+    # Retry only removal of the directory that this invocation created.
+    root=Path(tempfile.mkdtemp(prefix="kiara-mobile012-")).resolve()
+    try:yield root
+    finally:
+        for attempt in range(20):
+            try:
+                shutil.rmtree(root)
+                break
+            except FileNotFoundError:
+                if not root.exists():break
+                if attempt==19:raise
+                time.sleep(.5)
+            except PermissionError:
+                if attempt==19:raise
+                time.sleep(.5)
+
+def close_owned_candidate(candidate,root):
+    # Stop automation before terminating the OBS process tree we launched.
+    # Never use an image-name kill or touch another running OBS.
+    try:
+        candidate.fx.server.stop_event.set()
+        if candidate.worker:candidate.worker.join(10)
+        proc=candidate.process
+        if proc is not None and proc.poll() is None:
+            exe=Path(proc.args[0]).resolve()
+            if exe.name.lower()!="obs64.exe" or not exe.is_relative_to((root/"portable").resolve()):
+                raise RuntimeError("OBS portatil inesperado")
+            taskkill=Path(os.environ["SystemRoot"])/"System32"/"taskkill.exe"
+            result=subprocess.run([str(taskkill),"/PID",str(proc.pid),"/T","/F"],
+                                  capture_output=True,timeout=15)
+            if result.returncode==0:
+                proc.wait(10)
+    finally:
+        candidate.close()
+
 def main():
     if os.name!="nt":raise RuntimeError("Windows necessario")
     print("KIARA MOBILE 0.12 - HOMOLOGACAO ISOLADA")
@@ -62,12 +103,10 @@ def main():
     state=Path(os.environ["LOCALAPPDATA"])/"Kiara"/"Mobile012Homologacao"
     state.mkdir(parents=True,exist_ok=True)
     cached=state/ARCHIVE
-    with tempfile.TemporaryDirectory(prefix="kiara-mobile012-") as tmp:
-        root=Path(tmp)
+    with disposable_root() as root:
         if not cached.exists():
             archive=archive_path(root)
             # Persist verified download, never an unverified or partial file.
-            import shutil
             staging=state/(ARCHIVE+".partial")
             with staging.open("xb") as out,archive.open("rb") as src:shutil.copyfileobj(src,out)
             verified_archive(staging)
@@ -93,7 +132,7 @@ def main():
                     elif action=="R" and input("Digite REVOGAR: ").strip()=="REVOGAR":
                         try:s.revoke();print("Autorizacao revogada.")
                         except OSError:print("Revogacao persistente nao confirmada. Acesso bloqueado nesta sessao; tente R novamente antes de sair.")
-        finally:c.close()
+        finally:close_owned_candidate(c,root)
     print("Homologacao encerrada. Sistema principal preservado.")
 
 if __name__=="__main__":
@@ -101,4 +140,7 @@ if __name__=="__main__":
     except (EOFError,KeyboardInterrupt):print("Ensaio encerrado.")
     except Exception as exc:
         print("Ensaio interrompido:",type(exc).__name__)
+        if os.environ.get("GITHUB_ACTIONS")=="true":
+            import traceback
+            traceback.print_exc()
         raise SystemExit(1)
