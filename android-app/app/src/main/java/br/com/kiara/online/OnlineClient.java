@@ -16,7 +16,7 @@ final class OnlineClient {
   URI uri=new URI(address);
   if(!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getFragment()!=null)throw new IOException("Endereço HTTPS inválido");
   HttpsURLConnection c=(HttpsURLConnection)uri.toURL().openConnection();
-  c.setConnectTimeout(6000);c.setReadTimeout(6000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+  c.setConnectTimeout(15000);c.setReadTimeout(90000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
   c.setRequestProperty("Accept","application/json");c.setRequestProperty("Cache-Control","no-cache");
   try {
    if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());

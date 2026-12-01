@@ -27,7 +27,7 @@ public final class MainActivity extends Activity {
  final Runnable ticker=new Runnable(){public void run(){if(active){clock.setText(new SimpleDateFormat("dd/MM  •  HH:mm:ss",new Locale("pt","BR")).format(new Date()));ui.postDelayed(this,1000);}}};
  @Override public void onCreate(Bundle b){super.onCreate(b);
   root=column();root.setBackgroundColor(BG);setContentView(root);
-  root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets a;if(Build.VERSION.SDK_INT>=30){a=i.getInsets(WindowInsets.Type.systemBars());v.setPadding(a.left,a.top,a.right,a.bottom);}return i;});
+  root.setOnApplyWindowInsetsListener((v,i)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars());v.setPadding(a.left,a.top,a.right,a.bottom);}else{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());}return i;});
   LinearLayout header=column();header.setPadding(dp(18),dp(12),dp(18),dp(8));root.addView(header);
   TextView brand=text("✦  PALPITES HOJE DA KIARA",19,PINK,true);header.addView(brand);
   clock=text("",12,MUTED,false);header.addView(clock);
@@ -53,7 +53,7 @@ public final class MainActivity extends Activity {
     state=received;
     if(error!=null){connection="Serviço indisponível";detail=error+" • nova tentativa automática";}
     else if(!received.available){connection="Configuração online recebida";detail="Servidor de dados ainda não publicado";}
-    else{connection="Servidor online conectado";detail="Dados recebidos via HTTPS";}
+    else{connection="Servidor online conectado";detail="Dados recebidos via HTTPS. A disponibilidade de resultados depende das fontes." ;}
     render();
    });
   });

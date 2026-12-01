@@ -1,6 +1,6 @@
 {
   "schema": 1,
   "service": "kiara-android",
-  "endpoint": null,
-  "stage": "provisioning"
+  "endpoint": "https://kiara-android-online.onrender.com/v1/state",
+  "stage": "initial-service"
 }
