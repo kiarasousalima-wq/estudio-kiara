@@ -52,7 +52,7 @@ public final class PairingLabActivity extends Activity {
         if(busy||!active)return;
         busy=true;buttons();status.setText("Verificando…");final int e=++epoch;
         io.submit(()->{String msg;try{msg=job.execute();}catch(javax.net.ssl.SSLException ex){msg="Identidade TLS recusada.";}catch(Exception ex){msg="Ensaio não confirmado. Verifique o serviço e a autorização.";}
-            final String result=msg;runOnUiThread(()->{busy=false;if(active&&e==epoch&&!isFinishing()){status.setText(result);buttons();}});
+            final String result=msg;runOnUiThread(()->{busy=false;if(active&&!isFinishing()){status.setText(e==epoch?result:session.paired()?"Autorização local salva.":"Aguardando pareamento.");buttons();}});
         });
     }
     @Override protected void onStart(){super.onStart();active=true;buttons();status.setText(session.paired()?"Autorização local salva.":"Aguardando pareamento.");}
