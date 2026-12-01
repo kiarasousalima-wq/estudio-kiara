@@ -12,21 +12,48 @@ LOCK=threading.Lock()
 STATE=empty_state(datetime.now(TZ))
 LAST_SUCCESS=0.0
 
-def worker():
+def cycle_metric(started, collected, persisted, outcome, archive_status):
+    """Local diagnostic only; does not change the public feed or poll rate."""
+    return {"event":"feed_cycle", "at":datetime.now(TZ).isoformat(),
+            "outcome":outcome, "archive_status":archive_status,
+            "collect_ms":round((collected-started)*1000) if collected is not None else None,
+            "archive_ms":round((persisted-collected)*1000) if persisted is not None else None,
+            "cycle_ms":round((time.monotonic()-started)*1000)}
+
+def run_cycle():
     global STATE,LAST_SUCCESS
+    started=time.monotonic()
+    collected=persisted=None
+    outcome="error"
+    archive_status="unknown"
+    try:
+        fresh=collect()
+        collected=time.monotonic()
+        updated=ARCHIVE.sync(fresh)
+        persisted=time.monotonic()
+        with LOCK:
+            STATE=updated
+            LAST_SUCCESS=time.monotonic()
+        outcome="state_updated"
+        status=updated.get("archive_status")
+        if status in ("persistente","não configurado","temporariamente indisponível"):
+            archive_status=status
+    except Exception as exc:
+        # Do not expose arbitrary exception text or stale prizes.
+        with LOCK:
+            STATE=empty_state(datetime.now(TZ))
+            STATE["feed_status"]="coleta indisponível"
+            LAST_SUCCESS=0.0
+        print("Feed failure:",type(exc).__name__,flush=True)
+    try:
+        print(json.dumps(cycle_metric(started,collected,persisted,outcome,archive_status),ensure_ascii=False),flush=True)
+    except Exception:
+        # Diagnostics must not stop the feed worker.
+        pass
+
+def worker():
     while True:
-        try:
-            updated=ARCHIVE.sync(collect())
-            with LOCK:
-                STATE=updated
-                LAST_SUCCESS=time.monotonic()
-        except Exception as exc:
-            # Do not expose arbitrary exception text or stale prizes.
-            with LOCK:
-                STATE=empty_state(datetime.now(TZ))
-                STATE["feed_status"]="coleta indisponível"
-                LAST_SUCCESS=0.0
-            print("Feed failure:",type(exc).__name__,flush=True)
+        run_cycle()
         time.sleep(120)
 
 def snapshot():
