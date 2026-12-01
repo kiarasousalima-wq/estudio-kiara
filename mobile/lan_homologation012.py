@@ -37,6 +37,16 @@ class HomologationLan(GuardedLanLab):
             self.set_control(False)
             super().revoke()
 
+def recover_local_manual(server,candidate):
+    # Disable remote commands and invalidate outstanding tickets before recovery.
+    with server.lock:
+        server.set_control(False)
+        with candidate.coordinator.lock:
+            candidate.obs.recover_manual()
+            if candidate.coordinator.manual(MANUAL)!="observed":
+                raise RuntimeError("Cena manual nao confirmada")
+    return True
+
 def private_host():
     # No external data transfer: UDP connect determines default route locally.
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
@@ -128,7 +138,12 @@ def main():
                         elif input("Digite ENSAIO para habilitar os controles isolados: ").strip()=="ENSAIO":
                             s.set_control(True);print("Controles de ensaio habilitados.")
                     elif action=="D":s.set_control(False);print("Controles desabilitados.")
-                    elif action=="M":print("Cena manual:",c.coordinator.manual(MANUAL))
+                    elif action=="M":
+                        try:
+                            recover_local_manual(s,c)
+                            print("Cena manual confirmada. Controles remotos desabilitados; use H para habilitar.",flush=True)
+                        except Exception:
+                            print("Recuperacao recusada. Confira a colecao KIARA-HOMOLOGACAO e mantenha as saidas inativas. Controles bloqueados.",flush=True)
                     elif action=="R" and input("Digite REVOGAR: ").strip()=="REVOGAR":
                         try:s.revoke();print("Autorizacao revogada.")
                         except OSError:print("Revogacao persistente nao confirmada. Acesso bloqueado nesta sessao; tente R novamente antes de sair.")
