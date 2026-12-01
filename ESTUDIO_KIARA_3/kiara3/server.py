@@ -21,6 +21,7 @@ from .core import TZ, historical_results, on_air, parse_time, presentation
 from .calendar import expand_calendar, reference_agenda, upgrade_reference_agenda
 from .obs import OBS
 from .obs_coordinator import ObsCoordinator
+from .mobile_admin import MobileAdmin
 from .sources import Poller, upgrade_default_sources
 from .stats import StatsFeed
 from .storage import Store
@@ -67,6 +68,7 @@ class KiaraServer(ThreadingHTTPServer):
         self.obs_sync_status = {"status": "desativado"}
         self.obs_manual_scene = None
         self.obs_coordinator = ObsCoordinator(self)
+        self.mobile_admin = MobileAdmin(self,Path(store.path).parent / 'mobile_operacional_v1')
         self.coordinator_status = {"status": "iniciando"}
         self.backup_status = {"status": "aguardando"}
         self.backup_dir = Path(store.path).parent / "backups"
@@ -162,7 +164,11 @@ class KiaraServer(ThreadingHTTPServer):
     def server_close(self):
         if hasattr(self, "stop_event"):
             self.stop_event.set()
-        super().server_close()
+        try:
+            if hasattr(self, "mobile_admin"):
+                self.mobile_admin.close()
+        finally:
+            super().server_close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -301,6 +307,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": "Abra o painel local para operar"})
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self._json(415, {"error": "Envie JSON"})
+        if path.startswith("/api/mobile/"):
+            if (self.client_address[0] != "127.0.0.1" or self.headers.get_all("Host") not in ([f"127.0.0.1:{port}"], [f"localhost:{port}"])
+                    or self.headers.get_all("X-Kiara-Token") != [self.server.token] or self.headers.get_all("Transfer-Encoding")
+                    or len(self.headers.get_all("Content-Length") or []) != 1):
+                return self._json(403, {"error": "Somente painel local"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
             limit = (28 * 1024 * 1024 if path == "/api/music" else
@@ -310,7 +321,16 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Objeto JSON esperado")
-            if path == "/api/capture/test":
+            if path.startswith("/api/mobile/"):
+                if size > 1024 or self.path != path:
+                    raise ValueError("Solicitação Mobile inválida.")
+                try:
+                    out = self.server.mobile_admin.dispatch(path.removeprefix("/api/mobile/"),data)
+                except ValueError:
+                    return self._json(400, {"error": "Ação ou confirmação Mobile inválida."})
+                except Exception:
+                    return self._json(503, {"error": "Mobile indisponível. Confira a rede privada, a instalação e a autorização local."})
+            elif path == "/api/capture/test":
                 out = recognition_test(data)
             elif path == "/api/production":
                 out = self.server.production.write(data)
@@ -464,12 +484,9 @@ def main(argv=None):
         persist_config(config_path, config)
     store = Store(args.data / "kiara.sqlite3")
     server = KiaraServer(("127.0.0.1", args.port), store, config, config_path)
-    mobile = None
     try:
         if args.mobile_host:
-            from .mobile_lan import MobileService
-            mobile = MobileService(server,args.mobile_host,Path(args.data)/"mobile_operacional_v1")
-            threading.Thread(target=mobile.console,daemon=True,name="kiara-mobile-console").start()
+            server.mobile_admin.start(args.mobile_host)
         server.start_poller()
         print(f"Palpites Hoje da Kiara {__version__}: http://127.0.0.1:{args.port}/painel")
         print(f"Fonte OBS (1920x1080): http://127.0.0.1:{args.port}/live")
@@ -478,10 +495,8 @@ def main(argv=None):
         pass
     finally:
         try:
-            if mobile is not None:
-                mobile.close()
-        finally:
             server.server_close()
+        finally:
             store.close()
 
 
