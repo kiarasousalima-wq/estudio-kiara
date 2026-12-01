@@ -100,6 +100,7 @@ class OwnedOBS(GuardedOBS):
     def __init__(self,process,password):
         self.process=process
         self.password=password
+        self._last_guard_warning=None
         OBS.__init__(self,{"host":"127.0.0.1","port":PORT,
                           "scene_map":{p:AUTO for p in ("espera","resultados","emergencia","encerrada")}})
         self.configure({"password":password})
@@ -122,6 +123,42 @@ class OwnedOBS(GuardedOBS):
         except Exception:
             self._close(ws)
             raise
+    def status(self):
+        # Preserve every guard and suppress only duplicate terminal messages.
+        with self._lock:
+            ws=None
+            try:
+                ws=self._connect()
+                scenes=self.check(ws)
+                if self._last_guard_warning is not None:
+                    print("OBS de ensaio: conexao normalizada.",flush=True)
+                self._last_guard_warning=None
+                return {"connected":True,"scene":scenes["currentProgramSceneName"],"streaming":False}
+            except Exception as exc:
+                reason=self._safe_error(exc)
+                if reason!=self._last_guard_warning:
+                    self._last_guard_warning=reason
+                    if reason=="unexpected program scene":
+                        print("OBS de ensaio bloqueado: cena fora do teste. Digite M no console para recuperar.",flush=True)
+                    else:print("OBS de ensaio bloqueado:",reason,flush=True)
+                return {"connected":False,"scene":None,"streaming":False}
+            finally:self._close(ws)
+    def recover_manual(self):
+        # Explicit local recovery only. Never called by the network or worker.
+        # Preserve ownership, authentication, collection, inactive output checks.
+        with self._lock:
+            ws=self._connect()
+            try:
+                if self._exchange(ws,"GetSceneCollectionList").get("currentSceneCollectionName")!=COLLECTION:
+                    raise RuntimeError("wrong OBS collection")
+                require_inactive(self,ws)
+                scenes=self._exchange(ws,"GetSceneList")
+                if not {MANUAL,AUTO}.issubset({x.get("sceneName") for x in scenes.get("scenes",[])}):
+                    raise RuntimeError("test scenes absent")
+                self._exchange(ws,"SetCurrentProgramScene",{"sceneName":MANUAL})
+                if self.check(ws).get("currentProgramSceneName")!=MANUAL:
+                    raise RuntimeError("manual recovery not observed")
+            finally:self._close(ws)
     def prepare(self):
         deadline=time.monotonic()+75
         while time.monotonic()<deadline:
