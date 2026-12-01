@@ -27,6 +27,16 @@ jobs:
           python3 mobile/pairing09.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
           python3 mobile/lanpairing10.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
           python3 mobile/control11.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          # CI-only Maven Central mirror documented by Google Cloud. Keep all versions.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path(os.environ['RUNNER_TEMP'])/'mobile/KIARA_MOBILE/settings.gradle'
+          s=p.read_text()
+          assert s.count('mavenCentral()')==2
+          s=s.replace('mavenCentral()', 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }; mavenCentral()')
+          p.write_text(s)
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
