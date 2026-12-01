@@ -9,9 +9,11 @@ from kiara3.calendar import reference_agenda, expand_calendar
 from kiara3.sources import (BUILTINS, fetch_page, fetch_caixa, parse_bichocerto,
                             parse_bicholoterias, parse_caixa_federal, ResultPending)
 
+from federal import URLS as FEDERAL_URLS, select as select_federal
+
 HTML_SOURCES = {"bichocerto": parse_bichocerto, "bicholoterias": parse_bicholoterias}
-LABELS = {"bichocerto": "Bicho Certo", "bicholoterias": "Bicho Loterias", "caixa_federal": "CAIXA"}
-JOBS = [(source, game) for source in HTML_SOURCES for game in ("rio", "look")] + [("caixa_federal", "federal")]
+LABELS = {"bichocerto": "Bicho Certo", "bicholoterias": "Bicho Loterias", "caixa_federal": "CAIXA", "resultadofacil":"Resultado Fácil"}
+JOBS = [(source, game) for source in HTML_SOURCES for game in ("rio", "look")] + [("caixa_federal", "federal"), ("bicholoterias", "federal"), ("resultadofacil", "federal")]
 
 def schedule(now):
     return expand_calendar(reference_agenda(), now.date()-timedelta(days=1), 4)
@@ -54,19 +56,8 @@ def project(now, data, errors=None):
         verified=reconcile(observations)
         if verified.get("prizes") and verified["status"]=="confirmado_automatico":
             results.append(public_item(event,verified["prizes"],verified["sources"],"Conferido em duas fontes"))
-    key=("caixa_federal","federal")
-    if key in data:
-        try:
-            official=data[key]
-            day=datetime.strptime(official["dataApuracao"],"%d/%m/%Y").replace(tzinfo=TZ)
-            if day.date()>now.date():raise ValueError("Data futura")
-            prizes=parse_caixa_federal(official,day.isoformat())
-            # Only the date is supplied by this endpoint. Do not invent a draw time.
-            results.append({"game":"federal","label":"Federal · concurso "+str(official["numero"]),
-                            "date":day.strftime("%d/%m/%Y"),"draw_at":day.isoformat(),
-                            "prizes":prizes,"sources":["CAIXA"],"status":"Fonte oficial CAIXA"})
-        except (ValueError,TypeError,KeyError):
-            health["caixa_federal/federal"]["status"]="formato não validado"
+    federal=select_federal(data,now,health)
+    if federal is not None:results.append(federal)
     for item in results:
         for source in item["sources"]:
             for key,info in health.items():
@@ -85,6 +76,7 @@ def collect(now=None):
     def request(key):
         source,game=key
         if source=="caixa_federal":return fetch_caixa()
+        if game=="federal":return fetch_page(FEDERAL_URLS[source])
         return fetch_page(BUILTINS[source][game])
     with ThreadPoolExecutor(max_workers=5) as pool:
         pending={key:pool.submit(request,key) for key in JOBS}

@@ -32,6 +32,7 @@ jobs:
                       assert state.get("service")=="kiara-online" and state.get("schema")==1
                       assert state.get("ready") is True
                       assert state.get("feed_mode")=="public_readonly","Expected deployed collector, not initial empty service"
+                      assert len(state.get("source_health",{}))==7,"Expected deployed Federal fallback"
                       if not state.get("checked_at"):
                           raise RuntimeError("Collection has not completed")
                       break
@@ -41,14 +42,14 @@ jobs:
                       time.sleep(12)
               checked=datetime.fromisoformat(state["checked_at"])
               assert all(isinstance(state[k],list) for k in ("live","history","agenda"))
-              assert len(state["source_health"])==5
+              assert len(state["source_health"])==7
               for row in state["history"]+state["live"]:
                   assert row["game"] in ("rio","look","federal")
                   assert datetime.fromisoformat(row["draw_at"])<=checked
                   prizes=row["prizes"]
                   if row["game"]=="federal":
-                      assert row["sources"]==["CAIXA"] and len(prizes)==5
-                      assert all(re.fullmatch("[0-9]{6}",p) for p in prizes)
+                      assert (row["sources"]==["CAIXA"] or row["sources"]==["Bicho Loterias","Resultado Fácil"]) and len(prizes)==5
+                      assert all(re.fullmatch("[0-9]{5,6}",p) for p in prizes)
                   else:
                       assert set(row["sources"])=={"Bicho Certo","Bicho Loterias"}
                       assert 5<=len(prizes)<=7

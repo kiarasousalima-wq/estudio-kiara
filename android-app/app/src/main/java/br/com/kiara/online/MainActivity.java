@@ -110,7 +110,7 @@ public final class MainActivity extends Activity {
   JSONArray p=item==null?null:item.optJSONArray("prizes");
   if(p==null||p.isNull(i))return "";
   Object raw=p.opt(i);if(!(raw instanceof String))return "";
-  String v=(String)raw;return v.matches(game==2?"[0-9]{6}":i==6?"[0-9]{3,4}":"[0-9]{4}")?v:"";
+  String v=(String)raw;return v.matches(game==2?"[0-9]{5,6}":i==6?"[0-9]{3,4}":"[0-9]{4}")?v:"";
  }
  String attribution(JSONObject item){
   if(item==null)return "";
