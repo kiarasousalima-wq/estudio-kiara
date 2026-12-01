@@ -73,7 +73,7 @@ public final class MainActivity extends Activity {
     if(!hasInternet()){offline();return;}
     state=received;
     if(error!=null){connection="Serviço indisponível";detail=error+" • nova tentativa automática";}
-    else{connection="Servidor online conectado";detail="Dados recebidos via HTTPS. A disponibilidade de resultados depende das fontes." ;}
+    else{connection="Servidor online conectado";detail="Dados recebidos via HTTPS • "+received.data.optString("feed_status","consultando fontes");}
     render();
    });
   });
@@ -110,12 +110,18 @@ public final class MainActivity extends Activity {
   JSONArray p=item==null?null:item.optJSONArray("prizes");
   if(p==null||p.isNull(i))return "";
   Object raw=p.opt(i);if(!(raw instanceof String))return "";
-  String v=(String)raw;return v.matches(game==2?"[0-9]{6}":"[0-9]{4}")?v:"";
+  String v=(String)raw;return v.matches(game==2?"[0-9]{6}":i==6?"[0-9]{3,4}":"[0-9]{4}")?v:"";
+ }
+ String attribution(JSONObject item){
+  if(item==null)return "";
+  JSONArray s=item.optJSONArray("sources");String names="";if(s!=null)for(int i=0;i<s.length();i++){if(i>0)names+=" · ";names+=s.optString(i,"");}
+  return item.optString("status","Publicado")+(names.isEmpty()?"":" • "+names);
  }
  void prizeTable(LinearLayout l,JSONObject item,int game,boolean compact){
   int count=game==2?5:7;
+  if(item!=null)sub(l,attribution(item));
   LinearLayout head=new LinearLayout(this);head.setPadding(dp(9),dp(7),dp(9),dp(7));head.setBackground(box(0xfff9dcf3,LINE,8));l.addView(head);
-  TextView pos=text("PRÊMIO",10,MUTED,true),val=text(game==2?"BILHETE":"MILHAR",10,MUTED,true);
+  TextView pos=text("PRÊMIO",10,MUTED,true),val=text(game==2?"BILHETE":"MILHAR / CENTENA",10,MUTED,true);
   head.addView(pos,new LinearLayout.LayoutParams(0,-2,1));head.addView(val,new LinearLayout.LayoutParams(0,-2,2));
   for(int i=0;i<count;i++){
    String number=prize(item,i,game);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
@@ -132,7 +138,7 @@ public final class MainActivity extends Activity {
   TextView band=text("RESULTADOS DAS LOTERIAS",12,INK,true);band.setGravity(Gravity.CENTER);band.setPadding(dp(6),dp(8),dp(6),dp(8));band.setBackground(box(GOLD,GOLD,7));frame.addView(band);
   JSONObject item=latestFor(list("live"),modality);
   TextView heading=text(item==null?"AGUARDANDO RESULTADOS":item.optString("label",games[modality]),17,Color.WHITE,true);heading.setGravity(Gravity.CENTER);heading.setPadding(0,dp(14),0,dp(10));frame.addView(heading);
-  TextView source=text(item==null?(connected()?"Nenhuma extração publicada":"Conexão indisponível"):games[modality],12,0xfff3cbe5,false);source.setGravity(Gravity.CENTER);frame.addView(source);
+  TextView source=text(item==null?(connected()?"Nenhuma extração publicada":"Conexão indisponível"):games[modality]+" • "+item.optString("date",""),12,0xfff3cbe5,false);source.setGravity(Gravity.CENTER);frame.addView(source);
   if(item!=null){LinearLayout table=column();table.setPadding(dp(8),dp(8),dp(8),dp(8));table.setBackground(box(PANEL,LINE,8));frame.addView(table);prizeTable(table,item,modality,true);}
   TextView footer=text(connected()?"●  CONSULTA ONLINE":"○  AGUARDANDO CONEXÃO",11,GOLD,true);footer.setGravity(Gravity.CENTER);footer.setPadding(0,dp(14),0,0);frame.addView(footer);
   return frame;
@@ -158,9 +164,16 @@ public final class MainActivity extends Activity {
    found=true;LinearLayout l=card(e.optString("label","Extração"),e.optString("date",""));prizeTable(l,e,modality,true);}
   if(!found)card("Nenhum dado disponível",connected()?"Não há histórico de "+games[modality]+" publicado.":detail);
  }
+ void sourcesPanel(){
+  if(!connected()){card("Fontes",detail);return;}
+  LinearLayout p=card("Fontes e histórico",state.data.optString("feed_status","Sem informação de coleta"));
+  sub(p,state.data.optString("history_scope","Histórico conforme dados recebidos"));
+  JSONObject h=state.data.optJSONObject("source_health");if(h!=null){Iterator<String> keys=h.keys();while(keys.hasNext()){JSONObject v=h.optJSONObject(keys.next());if(v!=null)sub(p,v.optString("name")+" / "+v.optString("game")+" • "+v.optString("status"));}}
+ }
  void schedule(){
   JSONArray a=list("agenda");
   card("Próxima extração",next());
+  if(connected())card("Horários de referência",state.data.optString("agenda_scope","Horários informados pelo servidor"));
   if(a==null||a.length()==0){card("Nenhum dado disponível",connected()?"Nenhum horário publicado pelo servidor.":detail);return;}
   for(int i=0;i<Math.min(a.length(),100);i++){JSONObject e=a.optJSONObject(i);if(e!=null)card(e.optString("label","Extração"),e.optString("date",""));}
  }
@@ -190,7 +203,7 @@ public final class MainActivity extends Activity {
     action(card("Conexão",detail),"Atualizar agora",()->refresh());
     card("Visual e áudio","Identidade do painel PC. A personagem original ainda não está disponível no aplicativo.");
     card("Captura ao vivo","Não integrada nesta etapa.");
-    card("Fontes e histórico","A consulta online está disponível; fontes de resultados ainda não integradas.");
+    sourcesPanel();
     break;
   }
  }

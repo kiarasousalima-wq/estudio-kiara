@@ -45,7 +45,7 @@ try:
         tap(label)
         root=await_text(title,30)
         assert any(n.get("content-desc")==label and n.get("clickable")=="true" for n in root.iter("node"))
-        if label!="Mais":await_text("Nenhum dado disponível",30)
+        if label=="Agenda":await_text("Próxima extração",30)
         screenshot(name);mark("nav_"+name)
         if label=="Ao vivo":
             for game,last in [("Rio","7º prêmio"),("Look","7º prêmio"),("Federal","5º prêmio")]:

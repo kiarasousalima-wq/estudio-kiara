@@ -37,6 +37,11 @@ jobs:
           name: KIARA_ANDROID_INTERFACE_INTERNAL
           path: android-app/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+  feed-unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd android-app/online && python3 -m unittest discover -s tests -v
   https:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
