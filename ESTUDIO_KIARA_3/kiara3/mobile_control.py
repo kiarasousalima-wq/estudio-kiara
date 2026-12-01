@@ -18,7 +18,7 @@ CONF="/api/controle/confirmar"
 
 class NativeBackend:
     def __init__(self,server):
-        if __version__!="4.2.1" or not hasattr(server,"obs_coordinator"):
+        if __version__ not in ("4.2.1","4.2.2") or not hasattr(server,"obs_coordinator"):
             raise ValueError("incompatible server")
         self.s=server
         self.c=server.obs_coordinator
