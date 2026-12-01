@@ -1,0 +1,5 @@
+# V9 — confirmação física do aplicador OBS
+
+Operador apresentou captura do terminal em 01/12/2026, 11:14 no relógio exibido. O localizador encontrou automaticamente a instalação V9 extraída em Downloads, recebeu S e retornou «Correção já aplicada. Nenhum arquivo modificado.» Evidência de reconhecimento de instalação já corrigida e execução idempotente no Windows do operador; não é evidência de execução do servidor corrigido, persistência da senha após reinício, mapa salvo ou comando remoto. Referência: mobile/CONTINUIDADE_V9_CORRECAO_OBS_LOCALIZADOR.md, commit 3af7da66638e49aa5ec4e94014969bf09658510e.
+
+Não repetir atualização, diagnóstico de caminho, APK, pareamento ou CI aprovados. Próximo passo: abrir a mesma instalação V9 corrigida, fora da live, conectar OBS se necessário e conferir os novos botões. Autorizar armazenamento de senha somente se desejado; configurar cena única apenas quando a cena existente contém a fonte Navegador Kiara oficial. A operação física completa e agenda continuam pendentes. Nenhum código, release ou main alterado nesta etapa. Arquivo Mestre online indisponível para edição; registro complementar no GitHub.
