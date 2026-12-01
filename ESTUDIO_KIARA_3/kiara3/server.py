@@ -404,6 +404,36 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server.obs_coordinator.lock:
                     self.server.store.set_screen_mode(data.get("mode"))
                 out = {"ok": True}
+            elif path == "/api/obs/setup-single-scene":
+                # Explicit local setup only. Never infer a map when opening a panel,
+                # never overwrite a custom map, never create or switch OBS scenes.
+                if data != {"confirm": "USAR CENA UNICA"}:
+                    raise ValueError("Confirme o uso da mesma cena nas quatro fases.")
+                c = self.server.obs_coordinator
+                with c.lock, self.server.obs._lock:
+                    status = self.server.obs.status()
+                    names = status.get("scenes", [])
+                    name = status.get("scene")
+                    if (status.get("connected") is not True or status.get("streaming") is not False
+                            or not isinstance(name, str) or not name.strip() or names != [name]):
+                        raise ValueError("É necessário OBS conectado, transmissão parada e exatamente uma cena existente.")
+                    previous = self.server.obs.config
+                    if any(previous.get("scene_map", {}).values()):
+                        raise ValueError("Mapa já configurado. Preserve as escolhas existentes.")
+                    safe_config = {**previous, "scene_map": dict.fromkeys(
+                        ("espera", "resultados", "emergencia", "encerrada"), name)}
+                    updated = {**self.server.config, "obs": safe_config}
+                    # Validate before writing; no credential is persisted.
+                    from .obs import OBS
+                    validated = OBS(safe_config).config
+                    updated["obs"] = validated
+                    if self.server.config_path:
+                        persist_config(self.server.config_path, updated)
+                    self.server.obs.configure(validated)
+                    self.server.config = updated
+                    c.invalidate()
+                    # Do not release manual ownership or emergency implicitly.
+                    out = {"ok": True, "config": validated, "scene": name}
             elif path in {"/api/obs/connect", "/api/obs/config"}:
                 c = self.server.obs_coordinator
                 with c.lock:
