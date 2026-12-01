@@ -1,0 +1,162 @@
+name: Kiara - Unificacao operacional Mobile
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths:
+      - '.github/workflows/kiara-operational-integration.yml'
+      - 'mobile/operational13.py'
+      - 'mobile/reuse_r3_identity.py'
+      - 'mobile/test_operational_*.py'
+      - 'ESTUDIO_KIARA_3/kiara3/mobile_lan.py'
+      - 'ESTUDIO_KIARA_3/kiara3/mobile_control.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_MOBILE_012_HOMOLOGACAO_R3
+          run-id: 46622336631
+          github-token: ${{ github.token }}
+          path: artifact
+      - name: Reaproveitar identidade e transporte comprovados
+        shell: pwsh
+        run: |
+          python mobile/reuse_r3_identity.py artifact/KIARA_MOBILE_012_HOMOLOGACAO_R3.zip ESTUDIO_KIARA_3/kiara3/mobile_identity.py
+          if ($LASTEXITCODE -ne 0) { throw 'Identity generation failed' }
+          Expand-Archive artifact/KIARA_MOBILE_012_HOMOLOGACAO_R3.zip r3-exact
+          python -m pip install websockets==14.2 cryptography==46.0.4 "pypdf>=5,<7"
+          if ($LASTEXITCODE -ne 0) { throw 'Dependencies failed' }
+          curl.exe --fail --location --retry 2 --output OBS-Studio-30.0.2.zip 'https://github.com/obsproject/obs-studio/releases/download/30.0.2/OBS-Studio-30.0.2.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'OBS download failed' }
+      - name: Validar servico operacional e OBS real isolado
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH="$env:GITHUB_WORKSPACE\ESTUDIO_KIARA_3;$env:GITHUB_WORKSPACE\r3-exact\tls;$env:GITHUB_WORKSPACE\r3-exact\lab052;$env:GITHUB_WORKSPACE\r3-exact\mobile"
+          $env:PYTHONUTF8="1"
+          python -u mobile/test_operational_windows.py OBS-Studio-30.0.2.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Operational Windows test failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_OPERATIONAL_WINDOWS_REPORT
+          path: operational-windows-report.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: KIARA_OPERATIONAL_SERVER_SOURCE
+          path: |
+            ESTUDIO_KIARA_3/kiara3/mobile_identity.py
+            ESTUDIO_KIARA_3/kiara3/mobile_lan.py
+            ESTUDIO_KIARA_3/kiara3/mobile_control.py
+            ESTUDIO_KIARA_3/kiara3/obs_coordinator.py
+            ESTUDIO_KIARA_3/kiara3/server.py
+            ESTUDIO_KIARA_3/kiara3/storage.py
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Conferir fonte aprovada e extrair
+        run: |
+          base64 --decode mobile/kiara-mobile-0.2.zip.b64 > "$RUNNER_TEMP/kiara.zip"
+          echo "3f198bc44d3adda178070dd6810c6f59a3c577e7424f76085e6ac307dd83cac2  $RUNNER_TEMP/kiara.zip" | sha256sum -c -
+          unzip -t "$RUNNER_TEMP/kiara.zip"
+          unzip -q "$RUNNER_TEMP/kiara.zip" -d "$RUNNER_TEMP/mobile"
+          python3 mobile/visual03.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/character04.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          cp "$RUNNER_TEMP/mobile/KIARA_MOBILE/app/src/main/java/br/com/kiara/mobile/MainActivity.java" "$RUNNER_TEMP/original04.java"
+          python3 mobile/lan06.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/discovery07.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/fullquery08.py "$RUNNER_TEMP/mobile/KIARA_MOBILE" "$RUNNER_TEMP/original04.java"
+          python3 mobile/pairing09.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/lanpairing10.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/control11.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/control12.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/operational13.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          # CI-only Maven Central mirror documented by Google Cloud. Keep all versions.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path(os.environ['RUNNER_TEMP'])/'mobile/KIARA_MOBILE/settings.gradle'
+          s=p.read_text()
+          assert s.count('mavenCentral()')==2
+          s=s.replace('mavenCentral()', 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }; mavenCentral()')
+          p.write_text(s)
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Testar contrato de endereco
+        run: |
+          mkdir -p "$RUNNER_TEMP/lan-tests"
+          javac -d "$RUNNER_TEMP/lan-tests" mobile/LanDiscovery.java mobile/LanDiscoveryTest.java
+          java -cp "$RUNNER_TEMP/lan-tests" br.com.kiara.mobile.LanDiscoveryTest
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: SDK e compilacao
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle --no-daemon -p "$RUNNER_TEMP/mobile/KIARA_MOBILE" :app:assembleDebug
+      - name: Verificar assinatura e copiar APK
+        run: |
+          mkdir -p out
+          cp "$RUNNER_TEMP/mobile/KIARA_MOBILE/app/build/outputs/apk/debug/app-debug.apk" out/KIARA_MOBILE_0_13_OPERACIONAL.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose out/KIARA_MOBILE_0_13_OPERACIONAL.apk
+          cd out
+          sha256sum KIARA_MOBILE_0_13_OPERACIONAL.apk > SHA256.txt
+          cat SHA256.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_MOBILE_012_HOMOLOGACAO_R3
+          run-id: 46622336631
+          github-token: ${{ github.token }}
+          path: artifact
+      - name: Preparar identidade e executor Android isolado
+        run: |
+          python mobile/reuse_r3_identity.py artifact/KIARA_MOBILE_012_HOMOLOGACAO_R3.zip ESTUDIO_KIARA_3/kiara3/mobile_identity.py
+          unzip -q artifact/KIARA_MOBILE_012_HOMOLOGACAO_R3.zip -d r3-exact
+          python -m pip install 'websockets==14.2' 'cryptography==46.0.4' 'pypdf>=5,<7'
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: PYTHONPATH="$PWD/ESTUDIO_KIARA_3:$PWD/ESTUDIO_KIARA_3/tests:$PWD/r3-exact/tls:$PWD/mobile" python -u mobile/test_operational_android.py out/KIARA_MOBILE_0_13_OPERACIONAL.apk "$(cut -d ' ' -f1 out/SHA256.txt)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_OPERATIONAL_ANDROID_REPORT
+          path: operational-android-report.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: KIARA_OPERATIONAL_ANDROID_CANDIDATE
+          path: out/
+          if-no-files-found: error
