@@ -19,7 +19,9 @@ public final class MainActivity extends Activity {
  final ExecutorService worker=Executors.newSingleThreadExecutor();
  LinearLayout root,content,nav; TextView status,clock; ScrollView scroll;
  String[] labels={"Central","Ao vivo","Histórico","Agenda","Mais"};
- int selected=0,epoch=0; boolean active=false,busy=false;
+ final String[] games={"Rio","Look","Federal"};
+ final String[] gameKeys={"rio","look","federal"};
+ int selected=0,epoch=0,modality=0; boolean active=false,busy=false;
  String connection="Conectando à internet…", detail="Consultando servidor online";
  OnlineClient.State state;
  ConnectivityManager cm; ConnectivityManager.NetworkCallback callback;
@@ -30,6 +32,7 @@ public final class MainActivity extends Activity {
   root.setOnApplyWindowInsetsListener((v,i)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars());v.setPadding(a.left,a.top,a.right,a.bottom);}else{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());}return i;});
   LinearLayout header=column();header.setPadding(dp(18),dp(12),dp(18),dp(8));root.addView(header);
   TextView brand=text("✦  PALPITES HOJE DA KIARA",19,PINK,true);header.addView(brand);
+  header.addView(text("CENTRAL DE TRANSMISSÃO  •  ANDROID",10,MUTED,true));
   clock=text("",12,MUTED,false);header.addView(clock);
   status=text(connection,13,INK,true);status.setPadding(dp(12),dp(8),dp(12),dp(8));status.setBackground(box(0xfff9dcf3,LINE,12));header.addView(status);
   scroll=new ScrollView(this);scroll.setFillViewport(true);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -82,33 +85,109 @@ public final class MainActivity extends Activity {
  void title(String kicker,String title){content.addView(text(kicker,11,PINK,true));TextView t=text(title,28,INK,true);t.setPadding(0,dp(3),0,dp(16));content.addView(t);}
  LinearLayout card(String heading,String value){LinearLayout l=column();l.setPadding(dp(16),dp(14),dp(16),dp(14));l.setBackground(box(PANEL,LINE,16));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);content.addView(l,p);l.addView(text(heading,15,INK,true));if(!value.isEmpty()){TextView v=text(value,14,MUTED,false);v.setPadding(0,dp(8),0,0);l.addView(v);}return l;}
  void action(LinearLayout l,String s,Runnable click){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(Color.WHITE);b.setBackground(box(PINK,PINK,10));l.addView(b,new LinearLayout.LayoutParams(-1,dp(48)));b.setOnClickListener(v->click.run());}
- void records(String key,String empty){
-  JSONArray a=state!=null&&state.available?state.data.optJSONArray(key):null;
-  if(a==null||a.length()==0){card("Nenhum dado disponível",a==null?detail:empty);return;}
-  for(int i=0;i<Math.min(a.length(),100);i++){JSONObject e=a.optJSONObject(i);if(e==null)continue;
-   LinearLayout l=card(e.optString("label","Extração"),e.optString("date",""));
-   JSONArray prizes=e.optJSONArray("prizes");
-   if(prizes!=null)for(int j=0;j<Math.min(prizes.length(),7);j++){String value=prizes.optString(j,"");if(!value.matches("[0-9]{4}|[0-9]{6}"))continue;TextView row=text((j+1)+"º  "+value,20,INK,true);row.setPadding(dp(10),dp(7),dp(10),dp(7));row.setBackground(box(GOLD,GOLD,8));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(6);l.addView(row,p);}
+ boolean connected(){return state!=null&&state.available;}
+ JSONArray list(String key){return connected()?state.data.optJSONArray(key):null;}
+ void openTab(int tab){selected=tab;render();scroll.scrollTo(0,0);}
+ String next(){return connected()?state.data.optString("next","Sem horário publicado"):"Aguardando servidor";}
+ GradientDrawable gradient(int c1,int c2,int r){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{c1,c2});d.setCornerRadius(dp(r));return d;}
+ void sub(LinearLayout l,String s){TextView t=text(s,12,MUTED,false);t.setPadding(0,dp(6),0,dp(8));l.addView(t);}
+ void filters(){
+  LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+  LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(12);content.addView(row,rp);
+  for(int i=0;i<games.length;i++){final int id=i;TextView t=text(games[i],14,i==modality?Color.WHITE:INK,true);
+   t.setGravity(Gravity.CENTER);t.setMinHeight(dp(48));t.setBackground(box(i==modality?PINK:PANEL,i==modality?PINK:LINE,10));
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),0,dp(2),0);row.addView(t,p);
+   t.setContentDescription("Modalidade "+games[i]);t.setOnClickListener(v->{modality=id;render();scroll.scrollTo(0,0);});
   }
+ }
+ JSONObject latestFor(JSONArray records,int game){
+  if(records==null)return null;
+  for(int i=0;i<records.length();i++){JSONObject item=records.optJSONObject(i);if(item!=null&&gameKeys[game].equalsIgnoreCase(item.optString("game")))return item;}
+  return null;
+ }
+ String prize(JSONObject item,int i,int game){
+  JSONArray p=item==null?null:item.optJSONArray("prizes");
+  if(p==null||p.isNull(i))return "";
+  Object raw=p.opt(i);if(!(raw instanceof String))return "";
+  String v=(String)raw;return v.matches(game==2?"[0-9]{6}":"[0-9]{4}")?v:"";
+ }
+ void prizeTable(LinearLayout l,JSONObject item,int game,boolean compact){
+  int count=game==2?5:7;
+  LinearLayout head=new LinearLayout(this);head.setPadding(dp(9),dp(7),dp(9),dp(7));head.setBackground(box(0xfff9dcf3,LINE,8));l.addView(head);
+  TextView pos=text("PRÊMIO",10,MUTED,true),val=text(game==2?"BILHETE":"MILHAR",10,MUTED,true);
+  head.addView(pos,new LinearLayout.LayoutParams(0,-2,1));head.addView(val,new LinearLayout.LayoutParams(0,-2,2));
+  for(int i=0;i<count;i++){
+   String number=prize(item,i,game);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+   LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=dp(4);l.addView(row,rp);
+   TextView posText=text((i+1)+"º prêmio",compact?11:14,INK,true);posText.setPadding(dp(8),dp(6),dp(4),dp(6));row.addView(posText,new LinearLayout.LayoutParams(0,-2,1));
+   TextView value=text(number.isEmpty()?"—":number,compact?16:23,number.isEmpty()?MUTED:INK,true);value.setGravity(Gravity.CENTER);value.setMinHeight(dp(compact?28:39));value.setBackground(box(number.isEmpty()?0xfff7e9f4:GOLD,number.isEmpty()?LINE:0xffe8bf14,7));
+   value.setContentDescription((i+1)+"º prêmio: "+(number.isEmpty()?"indisponível":number));row.addView(value,new LinearLayout.LayoutParams(0,-2,2));
+  }
+ }
+ LinearLayout stage(){
+  LinearLayout frame=column();frame.setPadding(dp(15),dp(14),dp(15),dp(14));frame.setBackground(gradient(0xff7c005f,0xff260d39,15));
+  TextView brand=text("PALPITES HOJE DA",11,Color.WHITE,true);brand.setGravity(Gravity.CENTER);frame.addView(brand);
+  TextView name=text("✦  KIARA  ✦",30,GOLD,true);name.setGravity(Gravity.CENTER);frame.addView(name);
+  TextView band=text("RESULTADOS DAS LOTERIAS",12,INK,true);band.setGravity(Gravity.CENTER);band.setPadding(dp(6),dp(8),dp(6),dp(8));band.setBackground(box(GOLD,GOLD,7));frame.addView(band);
+  JSONObject item=latestFor(list("live"),modality);
+  TextView heading=text(item==null?"AGUARDANDO RESULTADOS":item.optString("label",games[modality]),17,Color.WHITE,true);heading.setGravity(Gravity.CENTER);heading.setPadding(0,dp(14),0,dp(10));frame.addView(heading);
+  TextView source=text(item==null?(connected()?"Nenhuma extração publicada":"Conexão indisponível"):games[modality],12,0xfff3cbe5,false);source.setGravity(Gravity.CENTER);frame.addView(source);
+  if(item!=null){LinearLayout table=column();table.setPadding(dp(8),dp(8),dp(8),dp(8));table.setBackground(box(PANEL,LINE,8));frame.addView(table);prizeTable(table,item,modality,true);}
+  TextView footer=text(connected()?"●  CONSULTA ONLINE":"○  AGUARDANDO CONEXÃO",11,GOLD,true);footer.setGravity(Gravity.CENTER);footer.setPadding(0,dp(14),0,0);frame.addView(footer);
+  return frame;
+ }
+ void fullPreview(){
+  Dialog d=new Dialog(this);LinearLayout wrap=column();wrap.setPadding(dp(12),dp(12),dp(12),dp(12));wrap.setBackgroundColor(BG);
+  ScrollView pane=new ScrollView(this);pane.addView(stage());wrap.addView(pane,new LinearLayout.LayoutParams(-1,0,1));
+  action(wrap,"Fechar prévia",d::dismiss);
+  d.setContentView(wrap);d.show();Window w=d.getWindow();if(w!=null)w.setLayout(-1,-1);
+ }
+ void liveResults(){
+  filters();JSONObject item=latestFor(list("live"),modality);
+  if(item==null)card("Nenhum dado disponível",connected()?"Nenhuma extração de "+games[modality]+" publicada.":detail);
+  LinearLayout panel=card(games[modality].toUpperCase(new Locale("pt","BR")),item==null?"Aguardando publicação":item.optString("label","Extração")+"  •  "+item.optString("date",""));
+  prizeTable(panel,item,modality,false);
+  sub(panel,"Somente dados recebidos do servidor. Campos vazios não representam resultados.");
+ }
+ void history(){
+  filters();JSONArray a=list("history");boolean found=false;
+  if(a!=null)for(int i=0;i<Math.min(a.length(),100);i++){JSONObject e=a.optJSONObject(i);if(e==null||!gameKeys[modality].equalsIgnoreCase(e.optString("game")))continue;
+   found=true;LinearLayout l=card(e.optString("label","Extração"),e.optString("date",""));prizeTable(l,e,modality,true);}
+  if(!found)card("Nenhum dado disponível",connected()?"Não há histórico de "+games[modality]+" publicado.":detail);
+ }
+ void schedule(){
+  JSONArray a=list("agenda");
+  card("Próxima extração",next());
+  if(a==null||a.length()==0){card("Nenhum dado disponível",connected()?"Nenhum horário publicado pelo servidor.":detail);return;}
+  for(int i=0;i<Math.min(a.length(),100);i++){JSONObject e=a.optJSONObject(i);if(e!=null)card(e.optString("label","Extração"),e.optString("date",""));}
  }
  void render(){
   if(content==null)return;
-  status.setText(connection);status.setTextColor(state!=null&&state.available?0xff127953:INK);
+  status.setText(connection);status.setTextColor(connected()?0xff127953:INK);
+  status.setBackground(box(connected()?0xffe1f5e9:0xfff9dcf3,connected()?0xffa6c9b1:LINE,12));
   for(int i=0;i<nav.getChildCount();i++){TextView t=(TextView)nav.getChildAt(i);t.setTextColor(i==selected?Color.WHITE:INK);t.setBackground(box(i==selected?PINK:PANEL,i==selected?PINK:PANEL,10));}
   content.removeAllViews();
   switch(selected){
    case 0:
     title("CENTRAL DE TRANSMISSÃO","Kiara ao vivo");
-    LinearLayout stage=card("Prévia da transmissão","");
-    TextView preview=text("✦  KIARA\n\nAGUARDANDO DADOS",24,GOLD,true);preview.setGravity(Gravity.CENTER);preview.setBackground(box(0xff85005d,GOLD,14));stage.addView(preview,new LinearLayout.LayoutParams(-1,dp(154)));
-    stage.addView(text("Personagem e vídeo: mídia ainda não integrada.",12,MUTED,false));
-    action(stage,"Abrir resultados",()->{selected=1;render();scroll.scrollTo(0,0);});
-    card("Conexão",detail);card("Próxima extração",state!=null&&state.available?state.data.optString("next","Sem horário publicado"):"Aguardando servidor");
-    card("Histórico e agenda","Acesse pelas abas inferiores.");break;
-   case 1:title("RESULTADOS","Ao vivo");records("live","Nenhuma extração publicada.");break;
-   case 2:title("CONSULTA","Histórico");records("history","Nenhum resultado publicado.");break;
-   case 3:title("PROGRAMAÇÃO","Agenda");records("agenda","Nenhum horário publicado.");break;
-   default:title("CENTRAL KIARA","Mais");card("Visual e áudio","Identidade do painel PC; mídia original pendente.");card("Captura ao vivo","Integração não implementada nesta etapa.");card("Fontes","Servidor de dados ainda não homologado.");card("Sistema","Android independente • HTTPS • sem configuração de IP");action(card("Conexão",detail),"Atualizar agora",()->refresh());break;
+    LinearLayout preview=card("Prévia da transmissão","");preview.addView(stage());
+    sub(preview,"Prévia do aplicativo • personagem original ainda não integrada");
+    action(preview,"Abrir prévia em tela cheia",this::fullPreview);
+    LinearLayout nextCard=card("Próxima extração",next());action(nextCard,"Ver agenda",()->openTab(3));
+    LinearLayout results=card("Últimos resultados",connected()?"Consulta online por modalidade":detail);
+    action(results,"Abrir resultados",()->openTab(1));
+    LinearLayout hist=card("Histórico de extrações","Consulte resultados publicados.");action(hist,"Abrir histórico",()->openTab(2));
+    card("Conexão",detail);break;
+   case 1:title("RESULTADOS DAS LOTERIAS","Ao vivo");liveResults();break;
+   case 2:title("FONTES E HISTÓRICO","Histórico");history();break;
+   case 3:title("HORÁRIOS E EXTRAÇÕES","Agenda");schedule();break;
+   default:title("CENTRAL KIARA","Mais");
+    card("Sistema","Android independente • HTTPS • sem configuração de IP");
+    action(card("Conexão",detail),"Atualizar agora",()->refresh());
+    card("Visual e áudio","Identidade do painel PC. A personagem original ainda não está disponível no aplicativo.");
+    card("Captura ao vivo","Não integrada nesta etapa.");
+    card("Fontes e histórico","A consulta online está disponível; fontes de resultados ainda não integradas.");
+    break;
   }
  }
 }

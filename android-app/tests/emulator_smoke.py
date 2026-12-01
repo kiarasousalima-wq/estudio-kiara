@@ -25,6 +25,12 @@ def tap(label):
     assert len(choices)==1, "Missing clickable tab: "+label
     x1,y1,x2,y2=map(int,re.findall(r"\d+",choices[0].get("bounds")))
     adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+def tap_text(label):
+    root=await_text(label,30)
+    choices=[n for n in root.iter("node") if n.get("text")==label and n.get("clickable")=="true"]
+    assert len(choices)==1,"Missing button: "+label
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",choices[0].get("bounds")))
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
 def mark(name):
     report["checks"][name]=True;print("PASS",name,flush=True)
 try:
@@ -32,12 +38,21 @@ try:
     adb("shell","pm","clear",PKG)
     adb("shell","am","start","-W","-n",PKG+"/.MainActivity")
     await_text("Servidor online conectado",210);mark("clean_launch_real_https");screenshot("01-central")
+    tap_text("Abrir prévia em tela cheia");await_text("Fechar prévia",30);screenshot("08-preview");tap_text("Fechar prévia");mark("full_preview")
     for label,title,name in [("Ao vivo","Ao vivo","02-live"),("Histórico","Histórico","03-history"),("Agenda","Agenda","04-agenda"),("Mais","Sistema","05-more")]:
         tap(label)
         root=await_text(title,30)
         assert any(n.get("content-desc")==label and n.get("clickable")=="true" for n in root.iter("node"))
         if label!="Mais":await_text("Nenhum dado disponível",30)
         screenshot(name);mark("nav_"+name)
+        if label=="Ao vivo":
+            for game,last in [("Rio","7º prêmio"),("Look","7º prêmio"),("Federal","5º prêmio")]:
+                tap("Modalidade "+game)
+                await_text("MILHAR" if game!="Federal" else "BILHETE",30)
+                adb("shell","input","swipe","500","1600","500","650","400")
+                await_text(last,30);screenshot("09-"+game.lower());mark("table_"+game.lower())
+                adb("shell","input","swipe","500","650","500","1600","400")
+            tap("Modalidade Rio")
     tap("Central");await_text("Prévia da transmissão",30)
     adb("shell","cmd","connectivity","airplane-mode","enable")
     adb("shell","svc","wifi","disable")
