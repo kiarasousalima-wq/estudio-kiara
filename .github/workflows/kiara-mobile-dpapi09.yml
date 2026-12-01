@@ -1,0 +1,28 @@
+name: Kiara 0.9 - Windows DPAPI
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['mobile/test09_dpapi_windows.py', '.github/workflows/kiara-mobile-dpapi09.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dpapi:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Testar Windows DPAPI sem substituto simulado
+        shell: pwsh
+        run: |
+          python -u mobile/test09_dpapi_windows.py 2>&1 | Tee-Object -FilePath dpapi09.log
+          if ($LASTEXITCODE -ne 0) { throw "DPAPI tests failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiara-dpapi09-windows-report
+          path: dpapi09.log
+          if-no-files-found: error
