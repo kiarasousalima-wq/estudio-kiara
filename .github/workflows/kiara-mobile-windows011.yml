@@ -42,7 +42,7 @@ jobs:
         shell: pwsh
         run: |
           @'
-          import base64, hashlib, io, tarfile, shutil
+          import base64, hashlib, io, tarfile, subprocess
           from pathlib import Path
           root=Path('mobile/windows010')
           dest=Path('windows010-exact')
@@ -55,9 +55,9 @@ jobs:
               for m in z.getmembers():
                   assert m.isfile()
                   (dest/m.name).write_bytes(z.extractfile(m).read())
-          control=root/'control_lan_ensaio.py'
-          assert hashlib.sha256(control.read_bytes()).hexdigest()=='bed2e51daa6bcd9161a55f7e0e2e1343f4fb835c4d1e9892d375e52e50c016d4'
-          shutil.copyfile(control,dest/control.name)
+          control=subprocess.check_output(['git','show','HEAD:mobile/windows010/control_lan_ensaio.py'])
+          assert hashlib.sha256(control).hexdigest()=='bed2e51daa6bcd9161a55f7e0e2e1343f4fb835c4d1e9892d375e52e50c016d4'
+          (dest/'control_lan_ensaio.py').write_bytes(control)
           print('PASS: fontes exatas do controle e iniciador')
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw "Invalid control sources" }
