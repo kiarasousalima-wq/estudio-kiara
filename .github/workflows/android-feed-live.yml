@@ -1,0 +1,70 @@
+name: Verificação do servidor de consulta Android implantado
+on:
+  push:
+    branches: [android/interface-pc]
+    paths: ['.github/workflows/android-feed-live.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-feed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Validar contrato implantado e disponibilidade real
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json,re,time,urllib.request
+          from datetime import datetime
+          from pathlib import Path
+          url="https://kiara-android-online.onrender.com/v1/state"
+          report={"endpoint":url,"passed":False}
+          last_error=None
+          try:
+              for attempt in range(8):
+                  try:
+                      req=urllib.request.Request(url,headers={"Accept":"application/json"})
+                      with urllib.request.urlopen(req,timeout=20) as response:
+                          assert response.status==200 and response.url==url
+                          assert response.headers.get_content_type()=="application/json"
+                          state=json.loads(response.read(262145))
+                      assert state.get("service")=="kiara-online" and state.get("schema")==1
+                      assert state.get("ready") is True
+                      assert state.get("feed_mode")=="public_readonly","Expected deployed collector, not initial empty service"
+                      if not state.get("checked_at"):
+                          raise RuntimeError("Collection has not completed")
+                      break
+                  except Exception as exc:
+                      last_error=str(exc);print("Attempt",attempt+1,last_error,flush=True)
+                      if attempt==7:raise
+                      time.sleep(12)
+              checked=datetime.fromisoformat(state["checked_at"])
+              assert all(isinstance(state[k],list) for k in ("live","history","agenda"))
+              assert len(state["source_health"])==5
+              for row in state["history"]+state["live"]:
+                  assert row["game"] in ("rio","look","federal")
+                  assert datetime.fromisoformat(row["draw_at"])<=checked
+                  prizes=row["prizes"]
+                  if row["game"]=="federal":
+                      assert row["sources"]==["CAIXA"] and len(prizes)==5
+                      assert all(re.fullmatch("[0-9]{6}",p) for p in prizes)
+                  else:
+                      assert set(row["sources"])=={"Bicho Certo","Bicho Loterias"}
+                      assert 5<=len(prizes)<=7
+                      assert all(re.fullmatch("[0-9]{3,4}" if i==6 else "[0-9]{4}",p) for i,p in enumerate(prizes))
+              assert all("referência" in row["label"] and "prizes" not in row for row in state["agenda"])
+              counts={k:len(state[k]) for k in ("live","history","agenda")}
+              report.update(passed=True,checked_at=state["checked_at"],counts=counts,feed_status=state["feed_status"],source_health=state["source_health"],available_games=sorted({row["game"] for row in state["live"]}),data_received=bool(state["live"]),history_scope=state["history_scope"],agenda_scope=state["agenda_scope"])
+          except Exception as exc:
+              report["error"]=str(exc)
+              raise
+          finally:
+              print(json.dumps(report,ensure_ascii=False),flush=True)
+              Path("public-feed-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_ANDROID_PUBLIC_FEED_REPORT
+          path: public-feed-report.json
