@@ -20,6 +20,7 @@ from .backup import make_backup
 from .core import TZ, historical_results, on_air, parse_time, presentation
 from .calendar import expand_calendar, reference_agenda, upgrade_reference_agenda
 from .obs import OBS
+from .obs_credentials import OBSCredentials
 from .obs_coordinator import ObsCoordinator
 from .mobile_admin import MobileAdmin
 from .sources import Poller, upgrade_default_sources
@@ -64,6 +65,7 @@ class KiaraServer(ThreadingHTTPServer):
         self.poller = Poller(store, config.get("sources", []))
         self.stats = StatsFeed()
         self.obs = OBS(config.get("obs", {}))
+        self.obs_credentials = OBSCredentials(Path(store.path).parent, self.obs)
         self.stop_event = threading.Event()
         self.obs_sync_status = {"status": "desativado"}
         self.obs_manual_scene = None
@@ -286,7 +288,8 @@ class Handler(BaseHTTPRequestHandler):
                                     "status": self.server.coordinator_status})
         if path == "/api/obs":
             try:
-                return self._json(200, self.server.obs.status())
+                with self.server.obs_coordinator.lock:
+                    return self._json(200, {**self.server.obs.status(), **self.server.obs_credentials.status()})
             except Exception as exc:
                 return self._json(200, {"connected": False, "error": str(exc)})
         if path in ("/", "/painel"):
@@ -307,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": "Abra o painel local para operar"})
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self._json(415, {"error": "Envie JSON"})
-        if path.startswith("/api/mobile/"):
+        if path.startswith("/api/mobile/") or path in {"/api/obs/remember", "/api/obs/forget"}:
             if (self.client_address[0] != "127.0.0.1" or self.headers.get_all("Host") not in ([f"127.0.0.1:{port}"], [f"localhost:{port}"])
                     or self.headers.get_all("X-Kiara-Token") != [self.server.token] or self.headers.get_all("Transfer-Encoding")
                     or len(self.headers.get_all("Content-Length") or []) != 1):
@@ -404,6 +407,12 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server.obs_coordinator.lock:
                     self.server.store.set_screen_mode(data.get("mode"))
                 out = {"ok": True}
+            elif path in {"/api/obs/remember", "/api/obs/forget"}:
+                if self.path != path or data != {"confirm": "LEMBRAR SENHA" if path.endswith("/remember") else "ESQUECER SENHA"}:
+                    raise ValueError("Confirmação local necessária.")
+                with self.server.obs_coordinator.lock, self.server.obs._lock:
+                    vault = self.server.obs_credentials
+                    out = vault.remember() if path.endswith("/remember") else vault.forget()
             elif path == "/api/obs/setup-single-scene":
                 # Explicit local setup only. Never infer a map when opening a panel,
                 # never overwrite a custom map, never create or switch OBS scenes.
@@ -440,12 +449,18 @@ class Handler(BaseHTTPRequestHandler):
                     c.invalidate()
                     self.server.obs_sync_status = {"status": "retomando"}
                     try:
+                        previous_url = self.server.obs.config["url"]
                         safe_config = self.server.obs.configure(data)
+                        if safe_config["url"] != previous_url or "password" in data:
+                            if safe_config["url"] != previous_url and "password" not in data:
+                                self.server.obs._password = None
+                            self.server.obs_credentials.forget()
                         updated = {**self.server.config, "obs": safe_config}
                         if self.server.config_path:
                             persist_config(self.server.config_path, updated)
                         self.server.config = updated
-                        out = self.server.obs.connect() if path.endswith("/connect") else {"ok": True, "config": safe_config}
+                        out = ({**self.server.obs.connect(), **self.server.obs_credentials.status()}
+                               if path.endswith("/connect") else {"ok": True, "config": safe_config})
                     except Exception:
                         self.server.obs_sync_status = {"status": "falha"}
                         raise
@@ -457,6 +472,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.obs_sync_status = {"status": "retomando"}
                     try:
                         out = self.server.obs.disconnect()
+                        out.update(self.server.obs_credentials.forget())
                         self.server.obs_sync_status = {"status": "desconectado"}
                     except Exception:
                         self.server.obs_sync_status = {"status": "falha"}
