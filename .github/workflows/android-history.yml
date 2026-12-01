@@ -1,0 +1,34 @@
+name: Android - persistencia historica do servidor
+on:
+  push:
+    branches: [android/interface-pc]
+    paths: ['android-app/online/**', '.github/workflows/android-history.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: test_history
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U test_user -d test_history"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://test_user:test_password@127.0.0.1:5432/test_history
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r android-app/online/requirements.txt
+      - run: cd android-app/online && python -m unittest discover -s tests -v

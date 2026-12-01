@@ -95,3 +95,17 @@ def select(data,now,health):
     contest,day,prizes=selected
     return {"game":"federal","label":"Federal · concurso "+str(contest),"date":day.strftime("%d/%m/%Y"),
             "draw_at":day.isoformat(),"prizes":list(prizes),"sources":sources,"status":status}
+
+def conflicts(data,now):
+    """Withdraw a previously confirmed draw only on explicit same-date disagreement.
+    A valid official result for that date takes precedence over mirror disagreement.
+    """
+    values={}
+    for source,parser in PARSERS.items():
+        try:values[source]=parser(data[(source,"federal")],now)
+        except (ValueError,KeyError,TypeError):continue
+    l=values.get("bicholoterias");r=values.get("resultadofacil")
+    o=values.get("caixa_federal")
+    if l and r and l[1]==r[1] and l!=r and (not o or o[1]!=l[1]):
+        return [["federal",l[1].isoformat()]]
+    return []

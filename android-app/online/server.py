@@ -1,9 +1,12 @@
 """Public read-only HTTPS service behind Render. Independent of PC and OBS."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime
-import json, os, threading, time
+import json, os, threading, time, uuid
 from kiara3.core import TZ
 from feed import collect, empty_state
+from archive import Archive
+ARCHIVE=Archive(os.environ.get("DATABASE_URL"))
+INSTANCE_ID=uuid.uuid4().hex
 
 LOCK=threading.Lock()
 STATE=empty_state(datetime.now(TZ))
@@ -13,7 +16,7 @@ def worker():
     global STATE,LAST_SUCCESS
     while True:
         try:
-            updated=collect()
+            updated=ARCHIVE.sync(collect())
             with LOCK:
                 STATE=updated
                 LAST_SUCCESS=time.monotonic()
@@ -31,8 +34,8 @@ def snapshot():
         if LAST_SUCCESS and time.monotonic()-LAST_SUCCESS>300:
             stale=empty_state(datetime.now(TZ))
             stale["feed_status"]="coleta desatualizada"
-            return stale
-        return STATE.copy()
+            return {**stale,"instance_id":INSTANCE_ID}
+        return {**STATE,"instance_id":INSTANCE_ID}
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):

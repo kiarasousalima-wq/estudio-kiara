@@ -2,7 +2,7 @@ name: Android independente - interface e conexão
 on:
   push:
     branches: [android/interface-pc]
-    paths: ['android-app/**', '.github/workflows/android-interface-pc.yml']
+    paths: ['android-app/app/**', 'android-app/*.gradle', 'android-app/tests/**', '.github/workflows/android-interface-pc.yml']
   workflow_dispatch:
 permissions:
   contents: read

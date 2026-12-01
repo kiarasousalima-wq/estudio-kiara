@@ -1,6 +1,6 @@
 """Read-only projection of publicly published results, using desktop parsers.
 No private data, no manual controls, no wagers, no inferred prizes.
-Free hosting has no durable historical storage. Rebuild from source pages each cycle.
+Current results are rebuilt from public pages; persistence is handled separately.
 """
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
@@ -39,6 +39,7 @@ def project(now, data, errors=None):
     health={f"{s}/{g}":{"status":"indisponível" if (s,g) not in data else "consultado",
                          "name":LABELS[s],"game":g} for s,g in JOBS}
     results=[]
+    withdrawals=[]
     for event in schedule(now):
         game=event["game"]
         if parse_time(event["draw_at"])>now:continue
@@ -54,10 +55,13 @@ def project(now, data, errors=None):
             except (ValueError,TypeError,KeyError):
                 health[f"{source}/{game}"]["status"]="formato não validado"
         verified=reconcile(observations)
+        if verified["status"]=="conflito":withdrawals.append([game,parse_time(event["draw_at"]).isoformat()])
         if verified.get("prizes") and verified["status"]=="confirmado_automatico":
             results.append(public_item(event,verified["prizes"],verified["sources"],"Conferido em duas fontes"))
     federal=select_federal(data,now,health)
     if federal is not None:results.append(federal)
+    from federal import conflicts as federal_conflicts
+    withdrawals.extend(federal_conflicts(data,now))
     for item in results:
         for source in item["sources"]:
             for key,info in health.items():
@@ -66,7 +70,7 @@ def project(now, data, errors=None):
     results.sort(key=lambda e:e["draw_at"],reverse=True)
     latest={}
     for item in results:latest.setdefault(item["game"],item)
-    state.update(live=list(latest.values()),history=results[:60],source_health=health,checked_at=now.isoformat(),
+    state.update(live=list(latest.values()),history=results[:60],withdrawals=withdrawals,source_health=health,checked_at=now.isoformat(),
                  feed_status="resultados disponíveis" if results else "sem resultados verificados")
     return state
 
