@@ -1,0 +1,7 @@
+# Continuidade — interromper ciclo de ajustes OBS
+
+01/12/2026. Operador expressou insatisfação com repetição de ajustes, testes e instruções OBS. Última evidência: mobile/CONTINUIDADE_V9_CORRECAO_OBS_APLICADA_FISICO.md (3070dc1be8724910c8db1c889bb97d29c0938a26). Correção reconhecida como já instalada pelo aplicador físico. Conexão OBS e autorização mobile foram observadas em captura anterior; comando remoto e persistência após reinício não homologados. Não declarar conclusão operacional sem evidência.
+
+Decisão de continuidade: suspender desenvolvimento adicional do controle opcional Mobile/OBS, não exigir novos testes, reinstalações ou screenshots como condição para avançar outras frentes. Preservar a instalação e a correção já aplicada. Reabrir somente se operador relatar defeito concreto que impeça operação principal ou solicitar expressamente. Não recomeçar em conversa nova.
+
+Priorizar auditoria das pendências do sistema principal, especialmente ausência de agenda observada na captura, entrega e verificação de resultados por colocação e confiabilidade da captura/redundância; consultar os registros e evidências antes de alterar qualquer componente. Não confundir estas prioridades com funcionalidades já validadas, nem declarar a causa de Sem agenda sem verificar. Acesso ao PC e celular físicos e edição do Arquivo Mestre online indisponíveis. GitHub é o registro complementar. Nenhuma alteração de código, instalação ou publicação nesta etapa.
