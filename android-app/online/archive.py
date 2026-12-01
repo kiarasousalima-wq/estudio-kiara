@@ -47,8 +47,9 @@ class Archive:
         try:
             import psycopg
             from psycopg.types.json import Jsonb
-            with psycopg.connect(self.url,connect_timeout=8,options="-c statement_timeout=8000") as conn:
+            with psycopg.connect(self.url,connect_timeout=15) as conn:
                 with conn.cursor() as cur:
+                    cur.execute("SET LOCAL statement_timeout = 8000")
                     if self.preexisting is None:
                         cur.execute("SELECT count(*) FROM public.verified_result_history WHERE NOT withdrawn")
                         preexisting=cur.fetchone()[0]
@@ -74,7 +75,9 @@ class Archive:
             return self.attach(state)
         except Exception as exc:
             # No credentials or arbitrary driver error messages in public responses/logs.
-            print("Archive failure:",type(exc).__name__,flush=True)
+            msg=str(exc).lower()
+            category=next((label for fragment,label in [("unsupported startup parameter","startup parameter"),("password authentication failed","authentication"),("connection timed out","timeout"),("timeout expired","timeout"),("could not translate host","dns"),("network is unreachable","network"),("connection refused","refused"),("certificate","tls certificate"),("channel binding","tls channel binding"),("permission denied","permissions"),("endpoint is disabled","endpoint disabled")] if fragment in msg),"other")
+            print("Archive failure:",type(exc).__name__,"category="+category,"sqlstate="+str(getattr(exc,"sqlstate",None)),flush=True)
             self.fingerprint=None
             state["archive_status"]="temporariamente indisponível"
             return state
