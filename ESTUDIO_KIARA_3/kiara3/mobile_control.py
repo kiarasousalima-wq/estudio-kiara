@@ -75,7 +75,7 @@ class NativeBackend:
                         self.store.sync_publications()
                     return "verificado" if self.emergency_observed() else "incerto"
             if action!="obs_automatico":return "rejected"
-            if self.obs_mode()=="automatico":return "verificado"
+            if self.obs_mode()=="automatico":return "verificado" if self.revision()==expected else "stale"
             old=self.s.obs_manual_scene
             if old is None or self.obs_mode()!="manual" or not self.s.obs._enabled:
                 return "incerto"
@@ -84,7 +84,8 @@ class NativeBackend:
             if not name or self.revision()!=expected:return "incerto"
             if self.c.resume(expected[1])!="pending":return "stale"
             try:
-                if self.c.step(self.c.revision,phase,name)=="observed" and self.obs_mode()=="automatico":
+                if (self.c.step(self.c.revision,phase,name)=="observed" and self.obs_mode()=="automatico"
+                    and self.revision()==(expected[0],expected[1]+1)):
                     return "verificado"
             except Exception:
                 pass
