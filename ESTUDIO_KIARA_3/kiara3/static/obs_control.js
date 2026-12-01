@@ -21,7 +21,7 @@
     <form id="obs-conn-scene-form"><div class="field"><label for="obs-conn-scene">Cena atual no OBS</label><select id="obs-conn-scene"><option value="">Conecte para listar cenas</option></select></div><button id="obs-conn-switch" class="button secondary" type="submit" disabled>Trocar para esta cena</button></form>
     <form id="obs-conn-map-form" style="margin-top:18px"><h3>Cenas automáticas</h3><p class="muted">Escolha uma cena existente para cada tela do KIARA. Deixe sem cena para não trocar naquela tela.</p>
       ${Object.entries(phases).map(([phase, title]) => `<div class="field"><label for="obs-conn-map-${phase}">${title}</label><select id="obs-conn-map-${phase}" data-obs-phase="${phase}"><option value="">Sem troca automática</option></select></div>`).join('')}
-      <div class="card-actions"><button id="obs-conn-save" class="button secondary" type="submit">Salvar mapa de cenas</button><button id="obs-conn-auto" class="button secondary" type="button">Retomar cenas automáticas</button></div>
+      <div class="card-actions"><button id="obs-conn-single" class="button secondary" type="button" disabled>Usar cena única nas quatro telas</button><button id="obs-conn-save" class="button secondary" type="submit">Salvar mapa de cenas</button><button id="obs-conn-auto" class="button secondary" type="button">Retomar cenas automáticas</button></div>
     </form>
     <p class="muted">Desconectar interrompe o controle pelo KIARA e apaga a senha da sessão. A transmissão continua no OBS. Fonte Navegador: <a href="/live" target="_blank" rel="noopener">abrir tela da live</a> (1920 × 1080).</p>`;
   const el = id => document.getElementById(`obs-conn-${id}`);
@@ -31,6 +31,9 @@
     root.querySelectorAll('button').forEach(button => { button.disabled = busy; });
     el('switch').disabled = busy || !current.connected || !el('scene').value;
     el('auto').disabled = busy || !current.connected;
+    el('single').disabled = busy || mapDirty || !current.connected || current.streaming !== false ||
+      !Array.isArray(current.scenes) || current.scenes.length !== 1 || current.scenes[0] !== current.scene ||
+      Object.values(current.config?.scene_map || {}).some(Boolean);
     // A saved scene map can be reviewed and edited while OBS is unavailable.
   };
   async function api(path, data) {
@@ -114,7 +117,17 @@
       feedback('Cena alterada. Para voltar ao mapa, use Retomar cenas automáticas.');
     });
   });
-  el('map-form').addEventListener('change', () => { mapDirty = true; });
+  el('map-form').addEventListener('change', () => { mapDirty = true; configureButtons(); });
+  el('single').addEventListener('click', () => {
+    if (el('single').disabled) return;
+    if (!window.confirm('Usar a única cena existente nas quatro fases? A cena deve conter a fonte Navegador oficial da Kiara. Nenhuma cena será criada, e a transmissão não será iniciada.')) return;
+    operation(async () => {
+      await api('/api/obs/setup-single-scene', {confirm: 'USAR CENA UNICA'});
+      mapDirty = false;
+      await refresh();
+      feedback('Mapa de cena única salvo. Controle manual, emergência e transmissão preservados.');
+    });
+  });
   el('map-form').addEventListener('submit', event => {
     event.preventDefault();
     operation(async () => {
