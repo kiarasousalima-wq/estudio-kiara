@@ -1,14 +1,5 @@
 name: Kiara candidato oficial - Coordenador nativo
 on:
-  push:
-    branches: ['mobile/ensaio-0.2-421']
-    paths:
-      - 'ESTUDIO_KIARA_3/kiara3/obs_coordinator.py'
-      - 'ESTUDIO_KIARA_3/kiara3/server.py'
-      - 'ESTUDIO_KIARA_3/kiara3/storage.py'
-      - 'ESTUDIO_KIARA_3/tests/test_native_obs_coordinator.py'
-      - 'ESTUDIO_KIARA_3/tests/test_obs_recovery.py'
-      - '.github/workflows/kiara-native-coordinator.yml'
   workflow_dispatch:
 permissions:
   contents: read
