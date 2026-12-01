@@ -1,4 +1,4 @@
-/* Local OBS WebSocket settings. Password exists only in this form and server memory. */
+/* Local OBS WebSocket settings. Optional Windows-protected credential; no plaintext in browser storage. */
 'use strict';
 (() => {
   const root = document.getElementById('obs-connection-panel');
@@ -15,6 +15,7 @@
       <div class="field"><label for="obs-conn-password">Senha WebSocket</label><input id="obs-conn-password" type="password" autocomplete="off" maxlength="4096" placeholder="Senha configurada no OBS"></div>
       <p id="obs-conn-credential" class="muted">A senha fica somente na sessão. Digite novamente ao reiniciar o KIARA ou após desconectar.</p>
       <div class="card-actions"><button id="obs-conn-connect" class="button" type="submit">Conectar / testar</button><button id="obs-conn-disconnect" class="button secondary" type="button">Desconectar</button><button id="obs-conn-refresh" class="button secondary" type="button">Atualizar estado</button></div>
+      <div class="card-actions"><button id="obs-conn-remember" class="button secondary" type="button" disabled>Lembrar senha neste Windows</button><button id="obs-conn-forget" class="button secondary" type="button" disabled>Esquecer senha salva</button></div>
     </form>
     <p id="obs-conn-status" class="muted" role="status" aria-live="polite">Consultando OBS…</p>
     <p id="obs-conn-feedback" role="status" aria-live="polite"></p>
@@ -23,7 +24,7 @@
       ${Object.entries(phases).map(([phase, title]) => `<div class="field"><label for="obs-conn-map-${phase}">${title}</label><select id="obs-conn-map-${phase}" data-obs-phase="${phase}"><option value="">Sem troca automática</option></select></div>`).join('')}
       <div class="card-actions"><button id="obs-conn-single" class="button secondary" type="button" disabled>Usar cena única nas quatro telas</button><button id="obs-conn-save" class="button secondary" type="submit">Salvar mapa de cenas</button><button id="obs-conn-auto" class="button secondary" type="button">Retomar cenas automáticas</button></div>
     </form>
-    <p class="muted">Desconectar interrompe o controle pelo KIARA e apaga a senha da sessão. A transmissão continua no OBS. Fonte Navegador: <a href="/live" target="_blank" rel="noopener">abrir tela da live</a> (1920 × 1080).</p>`;
+    <p class="muted">Desconectar interrompe o controle pelo KIARA e apaga a senha da sessão e a senha protegida. A transmissão continua no OBS. Fonte Navegador: <a href="/live" target="_blank" rel="noopener">abrir tela da live</a> (1920 × 1080).</p>`;
   const el = id => document.getElementById(`obs-conn-${id}`);
   let busy = false, initialized = false, current = {connected: false, scenes: []}, mapDirty = false;
   const feedback = text => { el('feedback').textContent = text; };
@@ -31,6 +32,8 @@
     root.querySelectorAll('button').forEach(button => { button.disabled = busy; });
     el('switch').disabled = busy || !current.connected || !el('scene').value;
     el('auto').disabled = busy || !current.connected;
+    el('remember').disabled = busy || !current.remember_available || !current.connected || current.streaming !== false || !current.password_configured || current.remembered;
+    el('forget').disabled = busy || !(current.remembered || current.remember_fault);
     el('single').disabled = busy || mapDirty || !current.connected || current.streaming !== false ||
       !Array.isArray(current.scenes) || current.scenes.length !== 1 || current.scenes[0] !== current.scene ||
       Object.values(current.config?.scene_map || {}).some(Boolean);
@@ -72,7 +75,7 @@
       fillScenes(el(`map-${phase}`), names, selected, 'Sem troca automática');
     }
     el('status').textContent = value.connected ? `OBS conectado · Cena: ${value.scene || '—'} · ${value.streaming ? 'Transmitindo' : 'Transmissão parada'}` : value.enabled === false ? 'Controle OBS desconectado.' : `OBS indisponível: ${value.error || 'Confira o servidor WebSocket no OBS.'}`;
-    el('credential').textContent = value.password_configured ? 'Senha disponível nesta sessão ou no ambiente local. Deixe o campo vazio para mantê-la. Não é gravada pelo painel.' : 'A senha fica somente na sessão. Digite novamente ao reiniciar o KIARA ou após desconectar. Se a autenticação no OBS estiver desligada, deixe vazio.';
+    el('credential').textContent = value.remember_fault ? 'Falha no armazenamento protegido. Use Esquecer senha salva para limpar.' : value.remembered ? 'Senha protegida neste usuário Windows. Desconectar apaga a senha salva.' : value.password_configured ? 'Senha disponível nesta sessão ou no ambiente local. Deixe o campo vazio para mantê-la. Não é gravada pelo painel.' : 'A senha fica somente na sessão. Digite novamente ao reiniciar o KIARA ou após desconectar. Se a autenticação no OBS estiver desligada, deixe vazio.';
     configureButtons();
   }
   async function operation(callback) {
@@ -106,6 +109,13 @@
     el('password').value = '';
     feedback('Controle desconectado. A transmissão do OBS continua.');
   }));
+  el('remember').addEventListener('click', () => {
+    if (!window.confirm('Salvar a senha da sessão com a proteção do usuário atual do Windows para as próximas aberturas do Kiara?')) return;
+    operation(async () => { await api('/api/obs/remember', {confirm: 'LEMBRAR SENHA'}); await refresh(); feedback('Senha protegida no Windows.'); });
+  });
+  el('forget').addEventListener('click', () => {
+    operation(async () => { await api('/api/obs/forget', {confirm: 'ESQUECER SENHA'}); await refresh(); feedback('Senha salva removida. A sessão atual permanece.'); });
+  });
   el('refresh').addEventListener('click', () => operation(async () => { await refresh(); feedback('Estado atualizado.'); }));
   el('scene').addEventListener('change', configureButtons);
   el('scene-form').addEventListener('submit', event => {
