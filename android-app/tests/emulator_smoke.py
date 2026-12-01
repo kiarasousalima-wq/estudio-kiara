@@ -31,6 +31,8 @@ def tap_text(label):
     assert len(choices)==1,"Missing button: "+label
     x1,y1,x2,y2=map(int,re.findall(r"\d+",choices[0].get("bounds")))
     adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+def swipe(up):
+    size=adb("shell","wm","size").decode();w,h=map(int,re.findall(r"(\d+)x(\d+)",size)[-1]);x=str(w//2);a=str(int(h*0.79));b=str(int(h*0.36));adb("shell","input","swipe",x,a if up else b,x,b if up else a,"400")
 def mark(name):
     report["checks"][name]=True;print("PASS",name,flush=True)
 try:
@@ -49,9 +51,9 @@ try:
             for game,last in [("Rio","7º prêmio"),("Look","7º prêmio"),("Federal","5º prêmio")]:
                 tap("Modalidade "+game)
                 await_text("MILHAR" if game!="Federal" else "BILHETE",30)
-                adb("shell","input","swipe","500","1600","500","650","400")
+                swipe(True)
                 await_text(last,30);screenshot("09-"+game.lower());mark("table_"+game.lower())
-                adb("shell","input","swipe","500","650","500","1600","400")
+                swipe(False)
             tap("Modalidade Rio")
     tap("Central");await_text("Prévia da transmissão",30)
     adb("shell","cmd","connectivity","airplane-mode","enable")

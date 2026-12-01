@@ -17,7 +17,7 @@ public final class MainActivity extends Activity {
  final int BG=0xfffff0fa,PANEL=0xfffff9fd,INK=0xff49123f,PINK=0xffc60083,GOLD=0xffffdb38,MUTED=0xff795772,LINE=0xffddb4d4;
  final Handler ui=new Handler(Looper.getMainLooper());
  final ExecutorService worker=Executors.newSingleThreadExecutor();
- LinearLayout root,content,nav; TextView status,clock; ScrollView scroll;
+ LinearLayout root,content,nav; TextView status,clock; ScrollView scroll,previewPane; Dialog previewDialog;
  String[] labels={"Central","Ao vivo","Histórico","Agenda","Mais"};
  final String[] games={"Rio","Look","Federal"};
  final String[] gameKeys={"rio","look","federal"};
@@ -26,7 +26,7 @@ public final class MainActivity extends Activity {
  OnlineClient.State state;
  ConnectivityManager cm; ConnectivityManager.NetworkCallback callback;
  final Runnable poll=new Runnable(){public void run(){if(active){refresh();ui.postDelayed(this,30000);}}};
- final Runnable ticker=new Runnable(){public void run(){if(active){clock.setText(new SimpleDateFormat("dd/MM  •  HH:mm:ss",new Locale("pt","BR")).format(new Date()));ui.postDelayed(this,1000);}}};
+ final Runnable ticker=new Runnable(){public void run(){if(active){clock.setText(fortalezaClock());ui.postDelayed(this,1000);}}};
  @Override public void onCreate(Bundle b){super.onCreate(b);
   root=column();root.setBackgroundColor(BG);setContentView(root);
   root.setOnApplyWindowInsetsListener((v,i)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars());v.setPadding(a.left,a.top,a.right,a.bottom);}else{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());}return i;});
@@ -49,7 +49,7 @@ public final class MainActivity extends Activity {
  }
  @Override protected void onStart(){super.onStart();active=true;epoch++;cm.registerDefaultNetworkCallback(callback);ui.post(poll);ui.post(ticker);}
  @Override protected void onStop(){active=false;epoch++;ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
- @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
+ @Override protected void onDestroy(){if(previewDialog!=null)previewDialog.dismiss();worker.shutdownNow();super.onDestroy();}
  boolean hasInternet(){
   Network n=cm.getActiveNetwork();
   NetworkCapabilities c=n==null?null:cm.getNetworkCapabilities(n);
@@ -78,6 +78,7 @@ public final class MainActivity extends Activity {
    });
   });
  }
+ String fortalezaClock(){SimpleDateFormat f=new SimpleDateFormat("dd/MM  •  HH:mm:ss",new Locale("pt","BR"));f.setTimeZone(TimeZone.getTimeZone("America/Fortaleza"));return f.format(new Date());}
  int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
  LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
  GradientDrawable box(int color,int stroke,int r){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(r));d.setStroke(dp(1),stroke);return d;}
@@ -137,9 +138,11 @@ public final class MainActivity extends Activity {
   return frame;
  }
  void fullPreview(){
-  Dialog d=new Dialog(this);LinearLayout wrap=column();wrap.setPadding(dp(12),dp(12),dp(12),dp(12));wrap.setBackgroundColor(BG);
-  ScrollView pane=new ScrollView(this);pane.addView(stage());wrap.addView(pane,new LinearLayout.LayoutParams(-1,0,1));
+  if(previewDialog!=null&&previewDialog.isShowing())return;
+  Dialog d=new Dialog(this);previewDialog=d;LinearLayout wrap=column();wrap.setPadding(dp(12),dp(12),dp(12),dp(12));wrap.setBackgroundColor(BG);
+  ScrollView pane=new ScrollView(this);previewPane=pane;pane.addView(stage());wrap.addView(pane,new LinearLayout.LayoutParams(-1,0,1));
   action(wrap,"Fechar prévia",d::dismiss);
+  d.setOnDismissListener(v->{previewPane=null;previewDialog=null;});
   d.setContentView(wrap);d.show();Window w=d.getWindow();if(w!=null)w.setLayout(-1,-1);
  }
  void liveResults(){
@@ -163,6 +166,7 @@ public final class MainActivity extends Activity {
  }
  void render(){
   if(content==null)return;
+  if(previewPane!=null){previewPane.removeAllViews();previewPane.addView(stage());}
   status.setText(connection);status.setTextColor(connected()?0xff127953:INK);
   status.setBackground(box(connected()?0xffe1f5e9:0xfff9dcf3,connected()?0xffa6c9b1:LINE,12));
   for(int i=0;i<nav.getChildCount();i++){TextView t=(TextView)nav.getChildAt(i);t.setTextColor(i==selected?Color.WHITE:INK);t.setBackground(box(i==selected?PINK:PANEL,i==selected?PINK:PANEL,10));}
