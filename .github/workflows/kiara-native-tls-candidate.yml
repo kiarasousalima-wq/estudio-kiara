@@ -1,0 +1,65 @@
+name: Kiara candidato nativo - TLS DPAPI e OBS real
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['.github/workflows/kiara-native-tls-candidate.yml','ESTUDIO_KIARA_3/kiara3/mobile_control.py','mobile/test_native_tls_candidate.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-tls:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_MOBILE_012_HOMOLOGACAO_R3
+          run-id: 46622336631
+          github-token: ${{ github.token }}
+          path: artifact
+      - name: Conferir transporte homologado R3 e preservar APK
+        shell: pwsh
+        run: |
+          @'
+          import hashlib,pathlib,zipfile
+          p=pathlib.Path('artifact/KIARA_MOBILE_012_HOMOLOGACAO_R3.zip')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='9acdac6eface1f9c311f6b220466b483deb25d4f7a4a29f24ef66808860f67c2'
+          root=pathlib.Path('r3-exact').resolve()
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              for i in z.infolist():assert (root/i.filename).resolve().is_relative_to(root)
+              z.extractall(root)
+          rows=(root/'SHA256SUMS.txt').read_text().splitlines()
+          assert len(rows)==356
+          for line in rows:
+              h,n=line.split('  ',1)
+              assert hashlib.sha256((root/n).read_bytes()).hexdigest()==h
+          assert hashlib.sha256((root/'ANDROID/KIARA_MOBILE_0_12_OBS_ENSAIO.apk').read_bytes()).hexdigest()=='434fa3feadaed806b776bd0c9fcbea14ec90488f4da455c3720d2ef1736e284b'
+          print('PASS: exact R3, 356 hashes and original APK')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'R3 integrity failed' }
+      - name: Preparar executor e OBS portatil verificado
+        shell: pwsh
+        run: |
+          python -m pip install websockets==14.2 cryptography==46.0.4 "pypdf>=5,<7"
+          if ($LASTEXITCODE -ne 0) { throw 'Dependencies failed' }
+          curl.exe --fail --location --retry 2 --output OBS-Studio-30.0.2.zip 'https://github.com/obsproject/obs-studio/releases/download/30.0.2/OBS-Studio-30.0.2.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'OBS download failed' }
+      - name: Testar servidor nativo sem patch de fixture
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH="$env:GITHUB_WORKSPACE\ESTUDIO_KIARA_3;$env:GITHUB_WORKSPACE\r3-exact\tls;$env:GITHUB_WORKSPACE\r3-exact\lab052;$env:GITHUB_WORKSPACE\r3-exact\mobile"
+          $env:PYTHONUTF8="1"
+          python -u mobile/test_native_tls_candidate.py OBS-Studio-30.0.2.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Native TLS test failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_NATIVE_TLS_REPORT
+          path: native-tls-report.json
+          if-no-files-found: warn
