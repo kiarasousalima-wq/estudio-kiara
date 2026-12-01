@@ -51,6 +51,22 @@ public final class SecurePairingInstrument extends Instrumentation {
             }else if(phase.equals("forgotten")){
                 check(!s.hasRecord());check(s.load()==null);
                 KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);check(!ks.containsAlias(SecurePairingStore.ALIAS));
+            }else if(phase.equals("pair")){
+                NativePairingSession session=new NativePairingSession(c);
+                check(!session.paired());
+                int port=Integer.parseInt(args.getString("port"));
+                String pin=args.getString("pin"),code=args.getString("paircode");
+                String wrong=(pin.startsWith("0")?"1":"0")+pin.substring(1);
+                rejects(()->session.pair(port,wrong,code));check(!session.paired());
+                session.pair(port,pin,code);check(session.paired());check(!session.state());
+                rejects(()->session.pair(port,pin,code));
+            }else if(phase.equals("reconnect")){
+                NativePairingSession session=new NativePairingSession(c);
+                check(session.paired());check(!session.state());
+            }else if(phase.equals("revoked")){
+                NativePairingSession session=new NativePairingSession(c);
+                check(session.paired());rejects(()->session.state());
+                session.forgetLocal();check(!session.paired());
             }else throw new AssertionError("phase");
             result.putString("stream","PASS_SECURE_STORE "+phase+" "+count+"\n");finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){result.putString("stream","FAIL_SECURE_STORE "+failure.getClass().getSimpleName()+" at "+count+"\n");finish(Activity.RESULT_CANCELED,result);}
