@@ -1,0 +1,101 @@
+name: Kiara Mobile 0.11 - Controle simulado
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['mobile/control11.py', 'mobile/test11_control_android.py', '.github/workflows/kiara-mobile-control11.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir fonte aprovada e extrair
+        run: |
+          base64 --decode mobile/kiara-mobile-0.2.zip.b64 > "$RUNNER_TEMP/kiara.zip"
+          echo "3f198bc44d3adda178070dd6810c6f59a3c577e7424f76085e6ac307dd83cac2  $RUNNER_TEMP/kiara.zip" | sha256sum -c -
+          unzip -t "$RUNNER_TEMP/kiara.zip"
+          unzip -q "$RUNNER_TEMP/kiara.zip" -d "$RUNNER_TEMP/mobile"
+          python3 mobile/visual03.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/character04.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          cp "$RUNNER_TEMP/mobile/KIARA_MOBILE/app/src/main/java/br/com/kiara/mobile/MainActivity.java" "$RUNNER_TEMP/original04.java"
+          python3 mobile/lan06.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/discovery07.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/fullquery08.py "$RUNNER_TEMP/mobile/KIARA_MOBILE" "$RUNNER_TEMP/original04.java"
+          python3 mobile/pairing09.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/lanpairing10.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+          python3 mobile/control11.py "$RUNNER_TEMP/mobile/KIARA_MOBILE"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Testar contrato de endereco
+        run: |
+          mkdir -p "$RUNNER_TEMP/lan-tests"
+          javac -d "$RUNNER_TEMP/lan-tests" mobile/LanDiscovery.java mobile/LanDiscoveryTest.java
+          java -cp "$RUNNER_TEMP/lan-tests" br.com.kiara.mobile.LanDiscoveryTest
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: SDK e compilacao
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle --no-daemon -p "$RUNNER_TEMP/mobile/KIARA_MOBILE" :app:assembleDebug
+      - name: Verificar assinatura e copiar APK
+        run: |
+          mkdir -p out
+          cp "$RUNNER_TEMP/mobile/KIARA_MOBILE/app/build/outputs/apk/debug/app-debug.apk" out/KIARA_MOBILE_0_11_CONTROLE_SIMULADO.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose out/KIARA_MOBILE_0_11_CONTROLE_SIMULADO.apk
+          cd out
+          sha256sum KIARA_MOBILE_0_11_CONTROLE_SIMULADO.apk > SHA256.txt
+          cat SHA256.txt
+      - name: Restaurar servidor de ensaio original
+        run: |
+          python3 - <<'PY'
+          import base64,hashlib,io,tarfile
+          from pathlib import Path
+          root=Path('mobile/windows010')
+          raw=base64.b64decode(''.join((root/f'source.part0{i}.b64').read_text(encoding='ascii').strip() for i in range(5)),validate=True)
+          assert hashlib.sha256(raw).hexdigest()=='817432fd0d1929438955dcd49791f34284ff961083a821a8b9d1eb85707c226f'
+          dest=Path('control11-exact');dest.mkdir()
+          with tarfile.open(fileobj=io.BytesIO(raw),mode='r:xz') as z:
+              assert len(z.getmembers())==14
+              for m in z.getmembers():
+                  assert m.isfile() and Path(m.name).name==m.name
+                  (dest/m.name).write_bytes(z.extractfile(m).read())
+          PY
+          python3 mobile/windows010/exclusive_bind.py control11-exact
+          echo 'bed2e51daa6bcd9161a55f7e0e2e1343f4fb835c4d1e9892d375e52e50c016d4  mobile/windows010/control_lan_ensaio.py' | sha256sum -c -
+          cp mobile/windows010/control_lan_ensaio.py control11-exact/
+          python3 -m pip install -r control11-exact/requirements.txt
+      - name: Configurar rede descartável do emulador
+        run: |
+          sudo ip addr add 10.0.2.2/32 dev lo
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: PYTHONPATH="$PWD/control11-exact" python3 mobile/test11_control_android.py out/KIARA_MOBILE_0_11_CONTROLE_SIMULADO.apk "$(cut -d ' ' -f1 out/SHA256.txt)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_MOBILE_0_11_CONTROLE_SIMULADO
+          path: out/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_MOBILE_0_11_RELATORIO_EMULADOR
+          path: mobile11-test-report.json
+          if-no-files-found: warn
