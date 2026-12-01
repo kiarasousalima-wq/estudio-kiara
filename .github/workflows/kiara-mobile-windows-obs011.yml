@@ -1,0 +1,115 @@
+name: Kiara 0.11 - TLS LAN DPAPI e OBS Windows isolado
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['mobile/test011_windows_obs.py', '.github/workflows/kiara-mobile-windows-obs011.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 9cc2940e4b48429b06a94dacdff42a93aff330f8
+          path: desktop-original
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Preparar codigo original e laboratorio verificado
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C desktop-original rev-parse HEAD)" = "9cc2940e4b48429b06a94dacdff42a93aff330f8"
+          python -c "import base64,pathlib,subprocess; raw=subprocess.check_output(['git','show','HEAD:mobile/lab052.tar.gz.b64']); pathlib.Path('lab052.tar.gz').write_bytes(base64.b64decode(b''.join(raw.split()),validate=True))"
+          echo "bdd1b2753e0dd5edacef23eba1d7a9364be1cde1534c5d4d3264244cc72b3f9e  lab052.tar.gz" | sha256sum -c -
+          python -c "import pathlib,subprocess; pathlib.Path('mobile/verificacao.py').write_bytes(subprocess.check_output(['git','show','HEAD:mobile/verificacao.py']))"
+          echo "86ecc0d39a43cf598a56ee0562912f276cc8cee04f1e920eb414c6f4adbf42c9  mobile/verificacao.py" | sha256sum -c -
+          mkdir lab052
+          tar -xzf lab052.tar.gz -C lab052
+          python -c "import base64,pathlib,subprocess; raw=subprocess.check_output(['git','show','HEAD:mobile/lab05445.tar.gz.b64']); pathlib.Path('lab05445.tar.gz').write_bytes(base64.b64decode(b''.join(raw.split()),validate=True))"
+          echo "a6ebea067b9717e0f2dd03f444bc9c722e68020b4d172582226ed82c56493f7c  lab05445.tar.gz" | sha256sum -c -
+          tar -xzf lab05445.tar.gz -C lab052
+          python mobile/patch054411_fixture.py desktop-original/ESTUDIO_KIARA_3/kiara3/server.py
+          python -m pip install 'websockets==14.2'
+      - name: Restaurar fontes exatas do kit e verificar hash
+        shell: pwsh
+        run: |
+          @'
+          import base64, hashlib, io, tarfile
+          from pathlib import Path
+          root=Path('mobile/windows010')
+          raw=base64.b64decode(''.join((root/f'source.part0{i}.b64').read_text(encoding='ascii').strip() for i in range(5)),validate=True)
+          assert hashlib.sha256(raw).hexdigest()=='817432fd0d1929438955dcd49791f34284ff961083a821a8b9d1eb85707c226f'
+          dest=Path('windows010-exact');dest.mkdir()
+          with tarfile.open(fileobj=io.BytesIO(raw),mode='r:xz') as z:
+              assert len(z.getmembers())==14
+              for m in z.getmembers():
+                  assert m.isfile() and Path(m.name).name==m.name
+                  (dest/m.name).write_bytes(z.extractfile(m).read())
+          print('PASS: hash exato das fontes originais e 14 arquivos')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Invalid source bundle" }
+          Copy-Item mobile/windows010/test_windows_full.py windows010-exact/
+      - name: Aplicar correção de porta exclusiva
+        run: python mobile/windows010/exclusive_bind.py windows010-exact
+      - name: Instalar dependência de ensaio
+        run: python -m pip install -r windows010-exact/requirements.txt
+      - name: Recuperar controle original por hash
+        shell: pwsh
+        run: |
+          python -c "import hashlib,pathlib,subprocess; raw=subprocess.check_output(['git','show','HEAD:mobile/windows010/control_lan_ensaio.py']); assert hashlib.sha256(raw).hexdigest()=='bed2e51daa6bcd9161a55f7e0e2e1343f4fb835c4d1e9892d375e52e50c016d4'; pathlib.Path('windows010-exact/control_lan_ensaio.py').write_bytes(raw)"
+          if ($LASTEXITCODE -ne 0) { throw 'Control source hash mismatch' }
+      - name: OBS oficial portatil e teste integrado
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'kiara-obs-portable'
+          $zip = Join-Path $env:RUNNER_TEMP 'OBS-Studio-30.0.2.zip'
+          curl.exe --fail --location --retry 2 --output "$zip" 'https://github.com/obsproject/obs-studio/releases/download/30.0.2/OBS-Studio-30.0.2.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          if ((Get-Item $zip).Length -ne 149709403) { throw 'Unexpected archive length' }
+          Get-FileHash $zip -Algorithm SHA256
+          Expand-Archive -LiteralPath $zip -DestinationPath $root
+          $exe = Get-ChildItem -LiteralPath $root -Filter obs64.exe -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw 'Portable executable missing' }
+          $base = $exe.Directory.Parent.Parent.FullName
+          $signature = Get-AuthenticodeSignature -FilePath $exe.FullName
+          Write-Host "OBS executable signature status: $($signature.Status)"
+          if ($signature.Status -ne 'Valid') { throw 'OBS executable signature not validated' }
+          $config = Join-Path $base 'config/obs-studio'
+          New-Item -ItemType Directory -Force $config | Out-Null
+          $env:KIARA_OBS_ISOLATED_CI = '1'
+          $env:KIARA_TEST_OBS_PASSWORD = python -c "import secrets; print(secrets.token_urlsafe(24))"
+          Write-Host "::add-mask::$env:KIARA_TEST_OBS_PASSWORD"
+          @"
+          [General]
+          FirstRun=true
+          [OBSWebSocket]
+          FirstLoad=false
+          ServerEnabled=true
+          ServerPort=4465
+          AlertsEnabled=false
+          AuthRequired=true
+          ServerPassword=$env:KIARA_TEST_OBS_PASSWORD
+          "@ | Set-Content -LiteralPath (Join-Path $config 'global.ini') -Encoding ascii
+          $env:PYTHONPATH = "$env:GITHUB_WORKSPACE\desktop-original\ESTUDIO_KIARA_3;$env:GITHUB_WORKSPACE\windows010-exact;$env:GITHUB_WORKSPACE\lab052;$env:GITHUB_WORKSPACE\mobile"
+          $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.Directory.FullName -ArgumentList '--portable','--multi','--disable-shutdown-check','--websocket_port','4465','--websocket_ipv4_only' -PassThru
+          try {
+            python -u mobile/test011_windows_obs.py 2>&1 | Tee-Object -FilePath obs011-windows.log
+            if ($LASTEXITCODE -ne 0) { throw 'Integrated test failed' }
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_OBS_WINDOWS_011_RELATORIO
+          path: |
+            obs011-windows.log
+            windows011-obs-report.json
+          if-no-files-found: warn
