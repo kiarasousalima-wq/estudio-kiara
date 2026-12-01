@@ -2,7 +2,9 @@ plugins { id 'com.android.application' }
 android {
  namespace 'br.com.kiara.online'
  compileSdk 35
- defaultConfig { applicationId 'br.com.kiara.online'; minSdk 26; targetSdk 35; versionCode 2; versionName '1.1-personagem' }
+ defaultConfig { applicationId 'br.com.kiara.online'; minSdk 26; targetSdk 35; versionCode 3; versionName '1.1-personagem' }
+ // Baseline of the installed signed release. Increment before the next distribution.
+ buildTypes { release { debuggable false } }
  androidResources { noCompress += ['mp4'] }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
