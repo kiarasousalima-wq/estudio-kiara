@@ -1,13 +1,14 @@
 """0.12 Android lab: explicit automatic OBS resume, independent readback.
 Reuses the exact isolated integration from 0.11; no production connection.
 """
-import hashlib,json,sys,time,threading,tempfile,re
+import hashlib,json,sys,time,threading,tempfile,re,hmac,shlex
 from contextlib import ExitStack
 from pathlib import Path
 from test011_android_obs import IntegratedLan,IntegratedHandler,await_scene
 from test11_control_android import RelayServer,Relay,HOST,PORT,dialog
 import test10_lan_android as ui
-from test04_emulator import adb,tap_text,wait_text
+from test04_emulator import adb,tap_text,wait_text,snapshot
+from native_tls_lab import PinnedClient
 from test054_desktop import LocalFixture
 from test054410_obs_coordinator import ObsCoordinator
 from test054416_real_obs import GuardedOBS,prepare_isolated_obs,require_inactive,MANUAL,AUTO
@@ -17,6 +18,39 @@ from emergency import EmergencyAdapter
 PKG="br.com.kiara.mobile.obscontroltest"
 ui.PKG=PKG
 ui.ACT=PKG+"/br.com.kiara.mobile.MainActivity"
+
+class DiagnosticLan(IntegratedLan):
+    def __init__(self,*args,**kwargs):
+        self.pair_checks=[]
+        super().__init__(*args,**kwargs)
+    def pair(self,code):
+        matched=self.pairing is not None and hmac.compare_digest(code,self.pairing)
+        result=super().pair(code)
+        self.pair_checks.append((matched,result is not None))
+        print("Pair diagnostic: exact code matched:",matched,"authorization issued:",result is not None,flush=True)
+        return result
+
+class DiagnosticRelay(Relay):
+    def handle(self):
+        print("Pair diagnostic: TCP relay connection",flush=True)
+        return super().handle()
+
+def enter_precise(payload):
+    tree=wait_text("PAREAMENTO SEGURO • ENSAIO")
+    nodes=[n for n in tree.iter("node") if n.get("class")=="android.widget.EditText"]
+    assert len(nodes)==1
+    x,y,X,Y=map(int,re.findall(r"\d+",nodes[0].get("bounds","")))
+    adb("shell","input","tap",str((x+X)//2),str((y+Y)//2))
+    adb("shell","input","keycombination","KEYCODE_CTRL_LEFT","KEYCODE_A")
+    adb("shell","input","keyevent","KEYCODE_DEL")
+    for part in re.findall(r"[^|]{1,6}|\|",payload):
+        if part=="|":adb("shell","input","keycombination","KEYCODE_SHIFT_LEFT","KEYCODE_BACKSLASH")
+        else:adb("shell","input text "+shlex.quote(part))
+        time.sleep(.25)
+    fields=[n for n in snapshot().iter("node") if n.get("class")=="android.widget.EditText"]
+    assert len(fields)==1 and len(fields[0].get("text",""))==len(payload),"synthetic input length mismatch"
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    tap_text("Parear uma vez")
 
 class ObsReadHandler(IntegratedHandler):
     def do_GET(self):
@@ -61,10 +95,10 @@ def main():
             fx=LocalFixture();stack.callback(fx.close)
             fx.server.obs=GuardedOBS()
             coord=ObsCoordinator(fx);fx.server.obs_coordinator=coord
-            server=IntegratedLan(Path(tmp),fx,coord)
+            server=DiagnosticLan(Path(tmp),fx,coord)
             server.RequestHandlerClass=ObsReadHandler
             stack.callback(server.server_close)
-            relay=RelayServer(("127.0.0.1",PORT),Relay);stack.callback(relay.server_close)
+            relay=RelayServer(("127.0.0.1",PORT),DiagnosticRelay);stack.callback(relay.server_close)
             for svc in (server,relay):
                 t=threading.Thread(target=svc.serve_forever,kwargs={"poll_interval":.05},daemon=True);t.start()
                 def stop(s=svc,t=t):s.shutdown();t.join(5);assert not t.is_alive()
@@ -74,7 +108,21 @@ def main():
             stack.callback(stop_worker)
             adb("install","-r",str(apk));stack.callback(adb,"shell","am","force-stop",PKG)
             adb("shell","svc","wifi","enable")
-            ui.lab();ui.enter(server.new_payload());wait_text("Pareamento salvo.")
+            probe=PinnedClient(PORT,server.fingerprint)
+            assert probe.call("/ensaio/estado",headers={"Host":f"{HOST}:{PORT}"})[0]==403
+            print("PASS preflight: relay, pinned TLS, authentication gate",flush=True)
+            ui.lab()
+            payload=server.new_payload()
+            enter_precise(payload)
+            try:wait_text("Pareamento salvo.")
+            except AssertionError:
+                print("Pair diagnostic: attempts:",server.pair_checks,flush=True)
+                # Retry synthetic text entry only if the server proved that the
+                # supplied pairing code was wrong and no authorization was issued.
+                if server.pair_checks!=[(False,False)]:raise
+                print("Retrying test text entry after proven input mismatch",flush=True)
+                enter_precise(payload)
+                wait_text("Pareamento salvo.")
             passed("native 0.12 pairing")
             assert coord.manual(MANUAL)=="observed"
             resume(False);time.sleep(.5);assert server.sim.backend.calls==0
