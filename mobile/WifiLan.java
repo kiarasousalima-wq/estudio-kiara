@@ -18,8 +18,9 @@ final class WifiLan {
         Result(String base,String payload){this.base=base;this.payload=payload;}
     }
     static final class Link {
-        final Network network;final byte[] local;
-        Link(Network n,byte[] b){network=n;local=b;}
+        final Network network;final byte[] local;final int prefix;
+        Link(Network n,byte[] b,int p){network=n;local=b;prefix=p;}
+        boolean peer(byte[] other){if(!LanDiscovery.peer(local,other))return false;for(int i=0;i<prefix;i++)if(((local[i/8]^other[i/8])&(1<<(7-i%8)))!=0)return false;return true;}
     }
     static Link link(Context context)throws IOException{
         ConnectivityManager cm=(ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -30,10 +31,10 @@ final class WifiLan {
             if(c==null||!c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)||c.hasTransport(NetworkCapabilities.TRANSPORT_VPN))continue;
             LinkProperties props=cm.getLinkProperties(n);if(props==null)continue;
             for(LinkAddress a:props.getLinkAddresses()){
-                if(!(a.getAddress() instanceof Inet4Address)||a.getPrefixLength()>24)continue;
+                if(!(a.getAddress() instanceof Inet4Address)||a.getPrefixLength()<8||a.getPrefixLength()>30)continue;
                 byte[] ip;try{ip=LanDiscovery.address(a.getAddress().getHostAddress());}catch(IOException e){continue;}
                 if(selected!=null)throw new IOException("Mais de uma rede Wi-Fi local");
-                selected=new Link(n,ip);
+                selected=new Link(n,ip,a.getPrefixLength());
             }
         }
         if(selected==null)throw new IOException("Conecte ao Wi-Fi local");
@@ -41,7 +42,7 @@ final class WifiLan {
     }
     static String discover(Link l)throws IOException{
         String nonce=LanDiscovery.nonce();byte[] query=LanDiscovery.query(nonce);
-        byte[] broadcast=l.local.clone();broadcast[3]=(byte)255;
+        byte[] broadcast=l.local.clone();for(int i=l.prefix;i<32;i++)broadcast[i/8]|=(byte)(1<<(7-i%8));
         Set<String> peers=new HashSet<>();
         try(DatagramSocket socket=new DatagramSocket(null)){
             socket.bind(new InetSocketAddress(InetAddress.getByAddress(l.local),0));
@@ -53,7 +54,7 @@ final class WifiLan {
                 socket.setSoTimeout(ms);DatagramPacket p=new DatagramPacket(new byte[128],128);
                 try{socket.receive(p);}catch(SocketTimeoutException e){break;}
                 String base=LanDiscovery.accepted(p,l.local,nonce);
-                if(base!=null)peers.add(base);
+                if(base!=null&&l.peer(LanDiscovery.host(base)))peers.add(base);
                 if(peers.size()>1)throw new IOException("Mais de um Kiara encontrado");
             }
         }
@@ -62,7 +63,7 @@ final class WifiLan {
     }
     static String read(Link l,String input)throws IOException{
         String base=LanDiscovery.base(input);
-        if(!LanDiscovery.peer(l.local,LanDiscovery.host(base)))throw new IOException("Servidor fora da rede Wi-Fi");
+        if(!l.peer(LanDiscovery.host(base)))throw new IOException("Servidor fora da rede Wi-Fi");
         HttpURLConnection c=(HttpURLConnection)l.network.openConnection(new URL(base+"/api/resumo"),Proxy.NO_PROXY);
         c.setInstanceFollowRedirects(false);c.setConnectTimeout(1800);c.setReadTimeout(4000);
         c.setRequestMethod("GET");c.setUseCaches(false);c.setRequestProperty("Accept","application/json");
@@ -81,7 +82,7 @@ final class WifiLan {
     static Result query(Context context,String previous)throws IOException{
         Link l=link(context);
         String base=LanDiscovery.base(previous);
-        if(LanDiscovery.peer(l.local,LanDiscovery.host(base))){
+        if(l.peer(LanDiscovery.host(base))){
             try{return new Result(base,read(l,base));}
             catch(ConnectException|SocketTimeoutException|NoRouteToHostException e){/* Discover only after transport failure. */}
         }
