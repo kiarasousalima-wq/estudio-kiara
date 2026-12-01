@@ -1,0 +1,79 @@
+name: Kiara 0.12 R3 - Recuperacao de cena OBS portatil
+on:
+  push:
+    branches: ['mobile/ensaio-0.2-421']
+    paths: ['.github/workflows/kiara-mobile-scene-recovery-r3.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recovery:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_MOBILE_012_HOMOLOGACAO_R2
+          run-id: 46617143712
+          github-token: ${{ github.token }}
+          path: artifact
+      - name: Aplicar somente correcao de cena ao R2 aprovado
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          import hashlib,pathlib,subprocess,zipfile
+          p=pathlib.Path('artifact/KIARA_MOBILE_012_HOMOLOGACAO_R2.zip')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='b438f858ae609a3ad2beccd8b39adb24c7c341f70c82224156299a7c8bf242e1'
+          kit=pathlib.Path('kit-r3').resolve()
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              for i in z.infolist():assert (kit/i.filename).resolve().is_relative_to(kit)
+              z.extractall(kit)
+          manifest=kit/'SHA256SUMS.txt'
+          rows={n:h for h,n in (x.split('  ',1) for x in manifest.read_text().splitlines())}
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          assert len(rows)==355 and all(digest(kit/n)==h for n,h in rows.items())
+          changes={'mobile/isolated_candidate.py','mobile/test054416_real_obs.py','mobile/lan_homologation012.py'}
+          for n in changes:(kit/n).write_bytes(subprocess.check_output(['git','show','HEAD:'+n]))
+          assert {n for n,h in rows.items() if digest(kit/n)!=h}==changes
+          assert digest(kit/'ANDROID/KIARA_MOBILE_0_12_OBS_ENSAIO.apk')=='434fa3feadaed806b776bd0c9fcbea14ec90488f4da455c3720d2ef1736e284b'
+          n='mobile/test012_scene_recovery.py'
+          (kit/n).write_bytes(subprocess.check_output(['git','show','HEAD:'+n]))
+          readme=kit/'LEIA.txt'
+          with readme.open('a',encoding='utf-8') as f:
+              f.write('\nR3: se o OBS portatil estiver em outra cena, digite M no console. O sistema verifica a colecao e as saidas, retorna a cena manual e desabilita comandos remotos. Use H e ENSAIO para habilitar novamente. Nao altere a colecao nem inicie transmissao.\n')
+          files=sorted(f for f in kit.rglob('*') if f.is_file() and f!=manifest)
+          manifest.write_text(''.join(digest(f)+'  '+f.relative_to(kit).as_posix()+'\n' for f in files),encoding='ascii')
+          out=pathlib.Path('KIARA_MOBILE_012_HOMOLOGACAO_R3.zip')
+          with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+              for f in sorted(x for x in kit.rglob('*') if x.is_file()):z.write(f,f.relative_to(kit).as_posix())
+          print('R3 SHA256:',digest(out),flush=True)
+          print('PASS: R2 verified, APK and portable runtime preserved',flush=True)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'R3 packaging failed' }
+      - name: Reproduzir falha e verificar recuperacao com Python incorporado e OBS real
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          curl.exe --fail --location --retry 2 --output OBS-Studio-30.0.2.zip 'https://github.com/obsproject/obs-studio/releases/download/30.0.2/OBS-Studio-30.0.2.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'OBS download failed' }
+          & .\kit-r3\runtime\python.exe -X utf8 -B .\kit-r3\mobile\test012_scene_recovery.py OBS-Studio-30.0.2.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Scene recovery failed' }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: KIARA_MOBILE_012_HOMOLOGACAO_R3
+          path: KIARA_MOBILE_012_HOMOLOGACAO_R3.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_MOBILE_012_R3_RELATORIO
+          path: scene-recovery-report.json
+          if-no-files-found: warn
