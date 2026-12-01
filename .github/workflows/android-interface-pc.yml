@@ -24,7 +24,24 @@ jobs:
           packages: 'platform-tools'
           log-accepted-android-sdk-licenses: 'false'
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Gerar midias sinteticas de teste (nao distribuir)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          mkdir -p android-app/app/src/main/assets/kiara
+          ffmpeg -v error -f lavfi -i testsrc2=size=832x1024:rate=30 -t 5 -c:v libx264 -pix_fmt yuv420p -an android-app/app/src/main/assets/kiara/espera.mp4
+          ffmpeg -v error -f lavfi -i testsrc2=size=320x640:rate=30 -t 5 -c:v libx264 -pix_fmt yuv420p -an android-app/app/src/main/assets/kiara/resultados.mp4
       - run: gradle -p android-app --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Exportar ferramentas de montagem privada
+        run: |
+          mkdir -p private-build-tools
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" private-build-tools/
+          cp "$ANDROID_HOME/build-tools/35.0.0/zipalign" private-build-tools/
+          if test -d "$ANDROID_HOME/build-tools/35.0.0/lib64"; then cp -r "$ANDROID_HOME/build-tools/35.0.0/lib64" private-build-tools/; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_ANDROID_PRIVATE_BUILD_TOOLS
+          path: private-build-tools/
+          if-no-files-found: error
       - name: Diagnostico de compatibilidade
         if: always()
         run: |

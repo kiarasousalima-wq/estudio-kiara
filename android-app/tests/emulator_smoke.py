@@ -33,13 +33,21 @@ def tap_text(label):
     adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
 def swipe(up):
     size=adb("shell","wm","size").decode();w,h=map(int,re.findall(r"(\d+)x(\d+)",size)[-1]);x=str(w//2);a=str(int(h*0.79));b=str(int(h*0.36));adb("shell","input","swipe",x,a if up else b,x,b if up else a,"400")
+def await_media(name,seconds=40):
+    end=time.monotonic()+seconds
+    while time.monotonic()<end:
+        logs=adb("logcat","-d","-s","KIARA_MEDIA:I","*:S").decode(errors="replace")
+        if "rendering kiara/"+name+".mp4" in logs:return
+        time.sleep(1)
+    raise AssertionError("Video rendering not observed: "+name)
 def mark(name):
     report["checks"][name]=True;print("PASS",name,flush=True)
 try:
     adb("install","-r",sys.argv[1],timeout=90)
     adb("shell","pm","clear",PKG)
+    adb("logcat","-c")
     adb("shell","am","start","-W","-n",PKG+"/.MainActivity")
-    await_text("Servidor online conectado",210);mark("clean_launch_real_https");screenshot("01-central")
+    await_text("Servidor online conectado",210);mark("clean_launch_real_https");await_media("resultados");mark("media_results_rendered");screenshot("01-central")
     tap_text("Abrir prévia em tela cheia");await_text("Fechar prévia",30);screenshot("08-preview");tap_text("Fechar prévia");mark("full_preview")
     for label,title,name in [("Ao vivo","Ao vivo","02-live"),("Histórico","Histórico","03-history"),("Agenda","Agenda","04-agenda"),("Mais","Sistema","05-more")]:
         tap(label)
@@ -59,7 +67,7 @@ try:
     adb("shell","cmd","connectivity","airplane-mode","enable")
     adb("shell","svc","wifi","disable")
     adb("shell","svc","data","disable")
-    await_text("Sem internet",60);mark("offline_detected");screenshot("06-offline")
+    await_text("Sem internet",60);mark("offline_detected");await_media("espera");mark("media_wait_rendered");screenshot("06-offline")
     adb("shell","cmd","connectivity","airplane-mode","disable")
     adb("shell","svc","wifi","enable")
     adb("shell","svc","data","enable")

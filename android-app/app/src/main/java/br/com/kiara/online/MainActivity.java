@@ -139,7 +139,15 @@ public final class MainActivity extends Activity {
   JSONObject item=latestFor(list("live"),modality);
   TextView heading=text(item==null?"AGUARDANDO RESULTADOS":item.optString("label",games[modality]),17,Color.WHITE,true);heading.setGravity(Gravity.CENTER);heading.setPadding(0,dp(14),0,dp(10));frame.addView(heading);
   TextView source=text(item==null?(connected()?"Nenhuma extração publicada":"Conexão indisponível"):games[modality]+" • "+item.optString("date",""),12,0xfff3cbe5,false);source.setGravity(Gravity.CENTER);frame.addView(source);
-  if(item!=null){LinearLayout table=column();table.setPadding(dp(8),dp(8),dp(8),dp(8));table.setBackground(box(PANEL,LINE,8));frame.addView(table);prizeTable(table,item,modality,true);}
+  LinearLayout scene=new LinearLayout(this);scene.setGravity(Gravity.CENTER_VERTICAL);
+  LinearLayout.LayoutParams sceneParams=new LinearLayout.LayoutParams(-1,-2);sceneParams.topMargin=dp(8);frame.addView(scene,sceneParams);
+  KiaraVideo avatar=new KiaraVideo(this,item!=null);
+  LinearLayout.LayoutParams avatarParams=new LinearLayout.LayoutParams(0,dp(item==null?148:196),1);
+  avatarParams.rightMargin=dp(8);scene.addView(avatar,avatarParams);
+  LinearLayout table=column();table.setPadding(dp(5),dp(5),dp(5),dp(5));table.setBackground(box(PANEL,LINE,8));
+  scene.addView(table,new LinearLayout.LayoutParams(0,-2,2));
+  if(item!=null)prizeTable(table,item,modality,true);
+  else {TextView waiting=text("Aguardando publicação",15,INK,true);waiting.setGravity(Gravity.CENTER);table.addView(waiting);sub(table,"Os resultados confirmados aparecerão aqui.");}
   TextView footer=text(connected()?"●  CONSULTA ONLINE":"○  AGUARDANDO CONEXÃO",11,GOLD,true);footer.setGravity(Gravity.CENTER);footer.setPadding(0,dp(14),0,0);frame.addView(footer);
   return frame;
  }
@@ -188,7 +196,7 @@ public final class MainActivity extends Activity {
    case 0:
     title("CENTRAL DE TRANSMISSÃO","Kiara ao vivo");
     LinearLayout preview=card("Prévia da transmissão","");preview.addView(stage());
-    sub(preview,"Prévia do aplicativo • personagem original ainda não integrada");
+    sub(preview,"Personagem Kiara • vídeo original incorporado");
     action(preview,"Abrir prévia em tela cheia",this::fullPreview);
     LinearLayout nextCard=card("Próxima extração",next());action(nextCard,"Ver agenda",()->openTab(3));
     LinearLayout results=card("Últimos resultados",connected()?"Consulta online por modalidade":detail);
@@ -201,7 +209,7 @@ public final class MainActivity extends Activity {
    default:title("CENTRAL KIARA","Mais");
     card("Sistema","Android independente • HTTPS • sem configuração de IP");
     action(card("Conexão",detail),"Atualizar agora",()->refresh());
-    card("Visual e áudio","Identidade do painel PC. A personagem original ainda não está disponível no aplicativo.");
+    card("Visual e áudio","Identidade do painel PC. Vídeos da personagem incorporados ao aplicativo; reprodução silenciosa e automática.");
     card("Captura ao vivo","Não integrada nesta etapa.");
     sourcesPanel();
     break;
