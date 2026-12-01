@@ -2,9 +2,9 @@
 Exercises actual Android Wi-Fi network binding, UI, TLS pin and local Keystore.
 Not physical Wi-Fi, Windows or the original persistent server.
 """
-import hashlib,hmac,http.server,json,secrets,ssl,subprocess,tempfile,threading,shlex,sys
+import hashlib,hmac,http.server,json,secrets,ssl,subprocess,tempfile,threading,shlex,sys,time
 from pathlib import Path
-from test04_emulator import adb,wait_text,tap_text
+from test04_emulator import adb,wait_text,tap_text,snapshot
 
 PKG="br.com.kiara.mobile.lanpairing"
 ACT=PKG+"/br.com.kiara.mobile.MainActivity"
@@ -18,13 +18,27 @@ def lab():
     wait_text("PAREAMENTO SEGURO • ENSAIO")
 
 def enter(payload):
-    tree=wait_text("Cole o código único exibido no PC")
+    # The synthetic code is long; input in bounded chunks so the emulator's
+    # keyboard queue cannot drop a large batch. Do not print any secret.
+    tree=wait_text("PAREAMENTO SEGURO • ENSAIO")
     import re
     for n in tree.iter("node"):
         if n.get("class")=="android.widget.EditText":
             x,y,X,Y=map(int,re.findall(r"\d+",n.get("bounds","")))
             adb("shell","input","tap",str((x+X)//2),str((y+Y)//2))
-            adb("shell","input text "+shlex.quote(payload))
+            adb("shell","input","keycombination","KEYCODE_CTRL_LEFT","KEYCODE_A")
+            adb("shell","input","keyevent","KEYCODE_DEL")
+            for part in re.findall(r"[^|]{1,12}|\|",payload):
+                if part=="|":
+                    adb("shell","input","keycombination","KEYCODE_SHIFT_LEFT","KEYCODE_BACKSLASH")
+                else:
+                    adb("shell","input text "+shlex.quote(part))
+                time.sleep(.12)
+            # Inspect only length of the password mask, never its contents.
+            nodes=[n for n in snapshot().iter("node") if n.get("class")=="android.widget.EditText"]
+            assert len(nodes)==1,"pair field count"
+            length=len(nodes[0].get("text",""))
+            assert length==len(payload),f"synthetic input length {length}, expected {len(payload)}"
             adb("shell","input","keyevent","KEYCODE_BACK")
             tap_text("Parear uma vez");return
     raise AssertionError("pair field not found")
