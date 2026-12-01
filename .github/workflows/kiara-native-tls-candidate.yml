@@ -1,8 +1,5 @@
 name: Kiara candidato nativo - TLS DPAPI e OBS real
 on:
-  push:
-    branches: ['mobile/ensaio-0.2-421']
-    paths: ['.github/workflows/kiara-native-tls-candidate.yml','ESTUDIO_KIARA_3/kiara3/mobile_control.py','mobile/test_native_tls_candidate.py']
   workflow_dispatch:
 permissions:
   contents: read
