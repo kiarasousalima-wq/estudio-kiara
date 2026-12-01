@@ -2,6 +2,8 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
+import threading
+from kiara3.obs_coordinator import ObsCoordinator
 from kiara3.server import KiaraServer
 
 class OBSRecoveryTests(unittest.TestCase):
@@ -19,15 +21,17 @@ class OBSRecoveryTests(unittest.TestCase):
    def wait(self,seconds):
     clock[0]+=seconds
     if clock[0]==2:obs.current='Outra após reinício'
-  store=SimpleNamespace(events=lambda **kw:[],setting=lambda key:key=='publishing',focus_game=lambda:'auto',screen_mode=lambda:'auto')
-  return SimpleNamespace(obs=obs,stop_event=Stop(),store=store,obs_manual_scene=manual,obs_sync_status={}),clock
+  store=SimpleNamespace(lock=threading.RLock(),events=lambda **kw:[],setting=lambda key:key=='publishing',focus_game=lambda:'auto',screen_mode=lambda:'auto')
+  server=SimpleNamespace(obs=obs,stop_event=Stop(),store=store,obs_manual_scene=manual,obs_sync_status={})
+  server.obs_coordinator=ObsCoordinator(server)
+  return server,clock
  def test_same_phase_rechecks_and_recovers_scene_after_restart(self):
   server,clock=self.build()
   with patch('kiara3.server.time',SimpleNamespace(monotonic=lambda:clock[0]),create=True):KiaraServer._sync_scenes(server)
   self.assertEqual(server.obs.current,'Espera')
   self.assertEqual(server.obs.switches,['Espera','Espera'])
   self.assertEqual(server.obs_sync_status['status'],'ok')
-  self.assertLessEqual(server.obs.checks,2,'Avoid polling OBS every frame')
+  self.assertLessEqual(server.obs.checks,4,'Only periodic verification and post-change readback')
  def test_connection_failure_is_not_reported_as_ok(self):
   server,clock=self.build(connected=False)
   with patch('kiara3.server.time',SimpleNamespace(monotonic=lambda:clock[0]),create=True):KiaraServer._sync_scenes(server)
