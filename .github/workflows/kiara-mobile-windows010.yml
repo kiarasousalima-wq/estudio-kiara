@@ -34,6 +34,8 @@ jobs:
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw "Invalid source bundle" }
           Copy-Item mobile/windows010/test_windows_full.py windows010-exact/
+      - name: Aplicar correção de porta exclusiva
+        run: python mobile/windows010/exclusive_bind.py windows010-exact
       - name: Instalar dependência de ensaio
         run: python -m pip install -r windows010-exact/requirements.txt
       - name: Testar servidor Windows completo
