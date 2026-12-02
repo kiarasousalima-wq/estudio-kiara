@@ -80,6 +80,12 @@ class Archive:
             print("Archive failure:",type(exc).__name__,"category="+category,"sqlstate="+str(getattr(exc,"sqlstate",None)),flush=True)
             self.fingerprint=None
             state["archive_status"]="temporariamente indisponível"
+            # Keep previously verified history available during a database outage.
+            # Never treat cached rows as live announcements or reintroduce withdrawals.
+            state["history"]=merge_history(rows,self.cached,self.blocked | blocks)
+            state["history_scope"]=("Banco temporariamente indisponível; histórico verificado em memória pode estar incompleto. "
+                                    "Resultados arquivados não são novos anúncios." if self.cached else
+                                    "Banco temporariamente indisponível; apenas resultados verificados na consulta atual.")
             return state
 
     def attach(self,state):
