@@ -9,7 +9,7 @@ final class NativeVoice {
     private static final boolean AVAILABLE;
     static {
         boolean ok=false;
-        try{System.loadLibrary("kiara_voice");ok=true;}
+        try{if(android.os.Process.is64Bit()){System.loadLibrary("kiara_voice");ok=true;}}
         catch(UnsatisfiedLinkError|SecurityException ignored){}
         AVAILABLE=ok;
     }
