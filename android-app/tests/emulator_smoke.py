@@ -144,8 +144,9 @@ try:
             mark("background_notice_scheduled")
             tap_text("Desativar notificações")
             scroll_to_text("Ativar notificações")
-            job=adb("shell","cmd","jobscheduler","get-job-state",PKG,"41501").decode(errors="replace").strip()
-            assert "unknown" in job.lower() or "no such" in job.lower(), "Background check not cancelled"
+            stopped=subprocess.run(["adb","shell","cmd","jobscheduler","get-job-state",PKG,"41501"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45)
+            job=stopped.stdout.decode(errors="replace").strip().lower()
+            assert "unknown" in job or "no such" in job, "Background check not cancelled"
             mark("background_notice_cancelled")
             scroll_top()
         screenshot(name);mark("nav_"+name)
