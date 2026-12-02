@@ -249,7 +249,7 @@ public final class MainActivity extends Activity {
  }
  void prizeTable(LinearLayout l,JSONObject item,int game,boolean compact){
   int count=game==2?5:7;
-  if(item!=null)sub(l,attribution(item));
+  if(item!=null){sub(l,attribution(item));int filled=0;for(int p=0;p<count;p++)if(!prize(item,p,game).isEmpty())filled++;sub(l,filled+" de "+count+" posições disponíveis");}
   LinearLayout head=new LinearLayout(this);head.setPadding(dp(9),dp(7),dp(9),dp(7));head.setBackground(box(0xfff9dcf3,LINE,8));l.addView(head);
   TextView pos=text("PRÊMIO",10,MUTED,true),val=text(game==2?"BILHETE":"MILHAR / CENTENA",10,MUTED,true);
   head.addView(pos,new LinearLayout.LayoutParams(0,-2,1));head.addView(val,new LinearLayout.LayoutParams(0,-2,2));
@@ -258,7 +258,14 @@ public final class MainActivity extends Activity {
    LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=dp(4);l.addView(row,rp);
    TextView posText=text((i+1)+"º prêmio",compact?11:14,INK,true);posText.setPadding(dp(8),dp(6),dp(4),dp(6));row.addView(posText,new LinearLayout.LayoutParams(0,-2,1));
    TextView value=text(number.isEmpty()?"—":number,compact?16:23,number.isEmpty()?MUTED:INK,true);value.setGravity(Gravity.CENTER);value.setMinHeight(dp(compact?28:39));value.setBackground(box(number.isEmpty()?0xfff7e9f4:GOLD,number.isEmpty()?LINE:0xffe8bf14,7));
-   value.setContentDescription((i+1)+"º prêmio: "+(number.isEmpty()?"indisponível":number));row.addView(value,new LinearLayout.LayoutParams(0,-2,2));
+   value.setContentDescription((i+1)+"º prêmio: "+(number.isEmpty()?"indisponível":number));
+   if(game!=2&&!number.isEmpty()){
+    LinearLayout cell=column();cell.setBackground(box(GOLD,0xffe8bf14,7));
+    value.setBackgroundColor(Color.TRANSPARENT);cell.addView(value,new LinearLayout.LayoutParams(-1,-2));
+    TextView animal=text(PresentationRules.animalLabel(number),compact?10:14,INK,true);animal.setGravity(Gravity.CENTER);
+    animal.setPadding(dp(2),0,dp(2),dp(5));cell.addView(animal);
+    row.addView(cell,new LinearLayout.LayoutParams(0,-2,2));
+   }else row.addView(value,new LinearLayout.LayoutParams(0,-2,2));
   }
  }
  LinearLayout stage(){
