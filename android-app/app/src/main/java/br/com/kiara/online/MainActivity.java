@@ -303,10 +303,29 @@ public final class MainActivity extends Activity {
   if(item==null)card("Nenhum dado disponível",connected()?"Nenhuma extração de "+games[modality]+" publicada.":detail);
   LinearLayout panel=card(games[modality].toUpperCase(new Locale("pt","BR")),item==null?"Aguardando publicação":item.optString("label","Extração")+"  •  "+item.optString("date",""));
   prizeTable(panel,item,modality,false);
+  addChecked(panel);
   sub(panel,"Somente dados recebidos do servidor. Campos vazios não representam resultados.");
  }
+ String fortalezaDay(long millis){
+  SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.ROOT);f.setTimeZone(TimeZone.getTimeZone("America/Fortaleza"));return f.format(new Date(millis));
+ }
+ void dailySummary(JSONArray a){
+  if(!connected())return;
+  int[] counts=new int[3];long[] latest={-1L,-1L,-1L};
+  Set<String> unique=new HashSet<>();long now=System.currentTimeMillis();String today=fortalezaDay(now);
+  if(a!=null)for(int i=0;i<a.length();i++){
+   JSONObject item=a.optJSONObject(i);if(item==null)continue;long t=timestamp(item);
+   int game=Arrays.asList(gameKeys).indexOf(item.optString("game",""));
+   if(game<0||t<0||t>now||!today.equals(fortalezaDay(t))||!unique.add(gameKeys[game]+"|"+t))continue;
+   counts[game]++;latest[game]=Math.max(latest[game],t);
+  }
+  LinearLayout p=card("Resumo do dia","Extrações verificadas disponíveis no histórico de hoje, em Fortaleza.");
+  SimpleDateFormat f=new SimpleDateFormat("HH:mm",Locale.ROOT);f.setTimeZone(TimeZone.getTimeZone("America/Fortaleza"));
+  for(int g=0;g<3;g++)sub(p,games[g]+" · "+counts[g]+" registro(s)"+(latest[g]>=0?" · último às "+f.format(new Date(latest[g])):""));
+  sub(p,"Resumo dos registros recebidos, não garantia de cobertura de todas as extrações.");
+ }
  void history(){
-  filters();JSONArray a=list("history");boolean found=false;
+  filters();JSONArray a=list("history");dailySummary(a);boolean found=false;
   if(a!=null)for(int i=0;i<Math.min(a.length(),100);i++){JSONObject e=a.optJSONObject(i);if(e==null||!gameKeys[modality].equalsIgnoreCase(e.optString("game")))continue;
    found=true;LinearLayout l=card(e.optString("label","Extração"),e.optString("date",""));prizeTable(l,e,modality,true);}
   if(!found)card("Nenhum dado disponível",connected()?"Não há histórico de "+games[modality]+" publicado.":detail);
