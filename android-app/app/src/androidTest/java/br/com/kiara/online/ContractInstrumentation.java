@@ -125,6 +125,39 @@ public final class ContractInstrumentation extends Instrumentation {
             boolean badWithdrawal=false;
             try{OnlineClient.enforceWithdrawals(malformed);}catch(Exception e){badWithdrawal=true;}
             check(badWithdrawal,"malformed withdrawal does not silently pass");
+            // Existing PC protocol: synthetic transport only, no real commands.
+            String pin="0123456789abcdef".repeat(4), tok="A".repeat(43), ticket="B".repeat(32);
+            PcRemoteClient.Pairing pair=new PcRemoteClient.Pairing("KIARA2|192.168.1.42|18796|"+pin+"|"+tok);
+            check("192.168.1.42".equals(pair.address.host),"private pairing parsed");
+            for(String host:new String[]{"127.0.0.1","8.8.8.8","192.168.1.255","192.168.01.42","169.254.1.4"}){
+                boolean denied=false;try{new PcRemoteClient.Address(host,pin);}catch(Exception e){denied=true;}
+                check(denied,"noncanonical or nonprivate host denied");
+            }
+            final int[] sends={0};
+            PcRemoteClient fake=new PcRemoteClient(pair.address,tok,(path,body,token)->{
+                if(!tok.equals(token))throw new AssertionError("token missing");
+                if("/operacao/estado".equals(path))return new JSONObject().put("simulation",false).put("hold",false);
+                if("/operacao/obs".equals(path))return new JSONObject().put("simulation",false).put("obs","manual");
+                if("/operacao/preparar".equals(path))return new JSONObject().put("confirmation",ticket).put("expires_in",30);
+                if("/operacao/confirmar".equals(path)){sends[0]++;if(!ticket.equals(body.getString("confirmation")))throw new AssertionError("ticket wrong");return new JSONObject().put("status","verificado");}
+                throw new AssertionError("unexpected route");
+            });
+            check(!fake.status().hold&&"manual".equals(fake.status().obs),"real status contract");
+            boolean blocked=false;try{fake.prepare("arbitrary");}catch(Exception e){blocked=true;}
+            check(blocked,"arbitrary actions denied");
+            PcRemoteClient.Ticket one=fake.prepare(PcRemoteClient.AUTO);fake.confirm(one);
+            check(sends[0]==1,"one explicit confirmation");
+            boolean replay=false;try{fake.confirm(one);}catch(Exception e){replay=true;}
+            check(replay&&sends[0]==1,"ticket replay denied without transport");
+            PcRemoteClient other=new PcRemoteClient(pair.address,tok,(p,b,t)->{throw new AssertionError("wrong owner transport");});
+            boolean owner=false;try{other.confirm(fake.prepare(PcRemoteClient.EMERGENCY));}catch(Exception e){owner=true;}
+            check(owner,"ticket bound to session");
+            PcRemoteClient simulated=new PcRemoteClient(pair.address,tok,(p,b,t)->new JSONObject().put("simulation",true).put("hold",false).put("obs","manual"));
+            boolean sim=false;try{simulated.status();}catch(Exception e){sim=true;}
+            check(sim,"simulated state refused");
+            PcPairingVault pv=new PcPairingVault(getTargetContext());pv.clear();pv.save(fake);
+            check(tok.equals(pv.load().credential())&&pair.address.pin.equals(pv.load().address.pin),"encrypted pairing round trip");
+            pv.clear();check(pv.load()==null,"pairing deleted locally");
             out.putString("stream","KIARA_CONTRACTS_PASS "+count+"\n");
             finish(Activity.RESULT_OK,out);
         }catch(Throwable e){

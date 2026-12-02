@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
  boolean transitionsEnabled=false;
  boolean animalMotionEnabled=false;
  Dialog animalLibraryDialog;
+ PcRemotePanel pcRemotePanel;
  boolean testMode=false;
  final TransitionRules transitionRules=new TransitionRules();
  TransitionRules.Scene lastTransitionScene;
@@ -106,8 +107,8 @@ public final class MainActivity extends Activity {
   clock.setText(fortalezaClock());render();
  }
  @Override protected void onStart(){super.onStart();active=true;BackgroundNoticeJob.setForeground(true);epoch++;cm.registerDefaultNetworkCallback(callback);ui.post(poll);ui.post(ticker);syncMusic();}
- @Override protected void onStop(){active=false;BackgroundNoticeJob.setForeground(false);epoch++;baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);if(animalLibraryDialog!=null)animalLibraryDialog.dismiss();super.onStop();}
- @Override protected void onDestroy(){stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();if(previewDialog!=null)previewDialog.dismiss();worker.shutdownNow();super.onDestroy();}
+ @Override protected void onStop(){active=false;BackgroundNoticeJob.setForeground(false);epoch++;baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);if(animalLibraryDialog!=null)animalLibraryDialog.dismiss();if(pcRemotePanel!=null)pcRemotePanel.close();super.onStop();}
+ @Override protected void onDestroy(){stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();if(previewDialog!=null)previewDialog.dismiss();if(pcRemotePanel!=null)pcRemotePanel.close();worker.shutdownNow();super.onDestroy();}
  boolean hasInternet(){
   Network n=cm.getActiveNetwork();
   NetworkCapabilities c=n==null?null:cm.getNetworkCapabilities(n);
@@ -740,7 +741,10 @@ public final class MainActivity extends Activity {
     audioControls();
     transitionControls();
     presentationControls(card("Controle da prévia",""));
-    card("Captura ao vivo","Consulta de resultados verificados. A interface aceita conferência por posição quando o servidor autorizado a fornece. Reconhecimento de anúncios e controle externo de OBS ainda não integrados.");
+    card("Captura ao vivo","Consulta de resultados verificados. A interface aceita conferência por posição quando o servidor autorizado a fornece. Reconhecimento de anúncios ainda não integrado.");
+    LinearLayout pc=card("Controle do PC","Conexão opcional na rede local com o PC compatível. Não usa o servidor público.");
+    if(testMode)sub(pc,"Controle real bloqueado no modo de teste.");
+    else action(pc,"Conectar ao PC / OBS",()->{if(active&&pcRemotePanel==null)pcRemotePanel=new PcRemotePanel(this);});
     sourcesPanel();
     recoveryPanel();
     noticePanel();
