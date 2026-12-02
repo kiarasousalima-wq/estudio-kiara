@@ -103,7 +103,7 @@ public final class MainActivity extends Activity {
  }
  void offline(){
   if(!"Sem internet".equals(connection))epoch++;
-  state=null;baselineReady=false;seenResults.clear();stopLocalAudio();connection="Sem internet";detail="Reconexão automática quando a internet voltar.";render();
+  state=null;baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();connection="Sem internet";detail="Reconexão automática quando a internet voltar.";render();
  }
  void refresh(){
   if(!active)return;
@@ -118,7 +118,7 @@ public final class MainActivity extends Activity {
    ui.post(()->{busy=false;if(!active||token!=epoch){if(active)refresh();return;}
     if(!hasInternet()){offline();return;}
     String previous=visualSignature();boolean wasConnected=connected();
-    if(error!=null){baselineReady=false;seenResults.clear();stopLocalAudio();}
+    if(error!=null){baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();}
     else {observePresentation(received);observeResults(received);}
     state=received;
     if(error!=null){connection="Serviço indisponível";detail=error+" • nova tentativa automática";}
@@ -422,7 +422,7 @@ public final class MainActivity extends Activity {
   return frame;
  }
  void previewClip(String filename){
-  if(clipDialog!=null||!active||previewPaused)return;
+  if(clipDialog!=null||!active||previewPaused||!connected())return;
   cancelTransitions();Dialog d=new Dialog(this);clipDialog=d;
   LinearLayout wrap=column();wrap.setPadding(dp(12),dp(12),dp(12),dp(12));wrap.setBackgroundColor(BG);
   wrap.addView(text("Vinheta de ensaio · reprodução silenciosa",14,INK,true));
