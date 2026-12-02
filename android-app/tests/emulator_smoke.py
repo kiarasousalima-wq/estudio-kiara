@@ -123,7 +123,9 @@ try:
         tap(label)
         root=await_text(title,30)
         assert any(n.get("content-desc")==label and n.get("clickable")=="true" for n in root.iter("node"))
-        if label=="Agenda":await_text("Próxima extração",30);await_text("Próxima extração ·",30);mark("agenda_countdown")
+        if label=="Agenda":
+            await_text("Próxima extração",30);await_text("Próxima extração ·",30);mark("agenda_countdown")
+            scroll_to_text("Programação de divulgação informada");scroll_to_text("Esta referência editorial não confirma a realização de sorteios");mark("editorial_schedule_distinguished")
         if label=="Histórico":
             tap("Histórico Ontem");await_text("Ontem",30);mark("yesterday_filter")
             tap("Histórico Hoje");await_text("Hoje",30);mark("today_filter")
@@ -148,7 +150,8 @@ try:
                 tap_text("Fechar vinheta")
                 mark("clip_"+("opening" if "abertura" in label else "closing"))
             scroll_to_text("Fontes e histórico");scroll_to_text("Banco de histórico");mark("health_dashboard")
-            scroll_to_text("Recuperação e diagnóstico");scroll_to_text("Compartilhar diagnóstico");mark("diagnostic_action_visible")
+            scroll_to_text("Recuperação e diagnóstico");scroll_to_text("Durante indisponibilidade temporária, a cópia válida é preservada");mark("cache_explanation_matches_behavior")
+            scroll_to_text("Compartilhar diagnóstico");mark("diagnostic_action_visible")
             scroll_to_text("Notificações em segundo plano")
             tap_text("Ativar notificações")
             scroll_to_text("Desativar notificações")
