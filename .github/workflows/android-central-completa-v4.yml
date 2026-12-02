@@ -1,12 +1,15 @@
 name: Kiara Android consolidada - build e homologação interna
 on:
+  push:
+    branches: [android/manutencao-base-r236]
+    paths: ['android-app/app/**', 'android-app/tests/**', 'android-app/online/**', '.github/workflows/android-central-completa-v4.yml']
   pull_request:
     branches: [android/interface-pc]
     paths: ['android-app/app/**', 'android-app/tests/**', 'android-app/online/**', '.github/workflows/android-central-completa-v4.yml']
 permissions:
   contents: read
 concurrency:
-  group: kiara-consolidation-${{ github.event.pull_request.number }}
+  group: kiara-consolidation-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   server-contract:
@@ -32,7 +35,7 @@ jobs:
         with:
           gradle-version: '8.9'
           # PR caches are scoped to the merge ref. Save only for branches owned by this repository.
-          cache-read-only: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
