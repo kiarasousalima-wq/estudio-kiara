@@ -9,7 +9,7 @@ from kiara3.calendar import reference_agenda, expand_calendar
 from kiara3.sources import (BUILTINS, fetch_page, fetch_caixa, parse_bichocerto,
                             parse_bicholoterias, parse_caixa_federal, ResultPending)
 
-from federal import URLS as FEDERAL_URLS, select as select_federal
+from federal import URLS as FEDERAL_URLS, select as select_federal, official as official_federal
 
 HTML_SOURCES = {"bichocerto": parse_bichocerto, "bicholoterias": parse_bicholoterias}
 LABELS = {"bichocerto": "Bicho Certo", "bicholoterias": "Bicho Loterias", "caixa_federal": "CAIXA", "resultadofacil":"Resultado Fácil"}
@@ -55,15 +55,45 @@ def position_check_item(event, verified):
 # https://www.caixa.gov.br/Downloads/caixa-loterias/Cronograma_12_Dezembro_2026.pdf
 FEDERAL_DEC_2026 = ((2,20),(6,11),(9,20),(13,11),(16,20),(20,11),(23,20))
 
-def federal_calendar(now):
-    if (now.year,now.month)!=(2026,12):
-        return []
-    return [{"game":"federal","label":"Federal · cronograma CAIXA",
-             "draw_at":datetime(2026,12,day,hour,tzinfo=TZ).isoformat(timespec="seconds")}
-            for day,hour in FEDERAL_DEC_2026]
+def federal_calendar(now, caixa_payload=None):
+    # The monthly bulletin is authoritative for December, including excluded dates.
+    # Other months may use an explicitly dated contest in the existing CAIXA response.
+    # Never extrapolate a future weekly calendar, nor make another request.
+    dates = {}
+    if (now.year,now.month)==(2026,12):
+        for day,hour in FEDERAL_DEC_2026:
+            slot=datetime(2026,12,day,hour,tzinfo=TZ)
+            dates[slot.date()]={"game":"federal","label":"Federal · cronograma CAIXA",
+                                "draw_at":slot.isoformat(timespec="seconds")}
+    try:
+        contest,last,_=official_federal(caixa_payload,now)
+    except (ValueError,TypeError,KeyError):
+        return list(dates.values())
+    candidates=[]
+    if 0 <= (now.date()-last.date()).days <= 14:
+        candidates.append(last)
+    try:
+        number=caixa_payload.get("numeroConcursoProximo")
+        next_date=datetime.strptime(caixa_payload["dataProximoConcurso"],"%d/%m/%Y").replace(tzinfo=TZ)
+        if (type(number) is int and number==contest+1 and
+                0 < (next_date.date()-last.date()).days <= 31 and
+                0 <= (next_date.date()-now.date()).days <= 31):
+            candidates.append(next_date)
+    except (ValueError,TypeError,KeyError):
+        pass
+    for day in candidates:
+        if (day.year,day.month)==(2026,12):
+            continue
+        hour={2:20,6:11}.get(day.weekday())
+        if hour is None:
+            continue
+        slot=day.replace(hour=hour,minute=0,second=0,microsecond=0)
+        dates.setdefault(slot.date(),{"game":"federal","label":"Federal · data CAIXA / horário editorial",
+                                     "draw_at":slot.isoformat(timespec="seconds")})
+    return sorted(dates.values(),key=lambda e:e["draw_at"])
 
-def empty_state(now):
-    official=federal_calendar(now)
+def empty_state(now, caixa_payload=None):
+    official=federal_calendar(now,caixa_payload)
     events=sorted(schedule(now)+official,key=lambda e:(e["draw_at"],e["game"]))
     future=[e for e in events if parse_time(e["draw_at"])>now][:28]
     agenda=[{"game":e["game"],"label":e["label"] if e["game"]=="federal" else e["label"]+" · referência","date":parse_time(e["draw_at"]).strftime("%d/%m/%Y %H:%M"),"draw_at":e["draw_at"]} for e in future]
@@ -71,10 +101,12 @@ def empty_state(now):
     return {"schema":1,"service":"kiara-online","ready":True,"live":[],"history":[],"position_checks":[],"agenda":agenda,
             "next":next_label,"federal_calendar":official,"feed_mode":"public_readonly","feed_status":"consultando","checked_at":None,
             "source_health":{},"history_scope":"Resultados disponíveis nas páginas consultadas; sem arquivo permanente.",
-            "agenda_scope":("Rio/Look: referência do PC. Federal: cronograma CAIXA de dezembro/2026, de 11/11/2026, sujeito a alterações." if official else "Horários de referência do PC, sujeitos a mudanças; sem calendário Federal confirmado para o mês.")}
+            "agenda_scope":("Rio/Look: referência do PC. Federal: cronograma CAIXA de dezembro/2026, de 11/11/2026, sujeito a alterações; datas adicionais explicitamente informadas pela CAIXA usam horário editorial." if (now.year,now.month)==(2026,12) else
+                            "Rio/Look: referência do PC. Federal: datas explicitamente informadas pela CAIXA; horário editorial, não calendário mensal completo." if official else
+                            "Horários de referência do PC, sujeitos a mudanças; sem calendário Federal confirmado para o mês.")}
 
 def project(now, data, errors=None, *, include_position_checks=False):
-    state=empty_state(now)
+    state=empty_state(now,data.get(("caixa_federal","federal")))
     errors=errors or {}
     health={f"{s}/{g}":{"status":"indisponível" if (s,g) not in data else "consultado",
                          "name":LABELS[s],"game":g} for s,g in JOBS}
