@@ -46,7 +46,7 @@ def tap(label):
 def tap_text(label):
     for attempt in range(9):
         root=ui()
-        choices=[n for n in root.iter("node") if n.get("text")==label and n.get("clickable")=="true"]
+        choices=[n for n in root.iter("node") if n.get("text","").casefold()==label.casefold() and n.get("clickable")=="true"]
         if len(choices)==1:
             x1,y1,x2,y2=map(int,re.findall(r"\d+",choices[0].get("bounds")))
             if x2>x1 and y2>y1:
@@ -96,7 +96,14 @@ try:
     await_text("Prévia da transmissão",40);mark("preview_closed_to_central")
     tap("Central");tap_text("Pausar prévia");scroll_top();await_text("PRÉVIA PAUSADA",30);mark("local_preview_pause")
     screenshot("10-paused")
-    tap_text("Retomar prévia");scroll_top();tap_text("Modo automático · desativado");scroll_top();scroll_to_text("Modo automático · ativado");mark("automatic_mode_toggle")
+    tap("Ao vivo");await_text("PAUSA DE SEGURANÇA",40);mark("emergency_live_gate")
+    tap("Central");tap_text("Retomar prévia");tap_text("Retomar");scroll_top()
+    tap_text("Ativar modo de teste");tap_text("Ativar teste")
+    scroll_top();await_text("MODO TESTE · SEM RESULTADOS REAIS",40);mark("test_preview_gate")
+    tap("Ao vivo");await_text("MODO TESTE · SEM RESULTADOS REAIS",40);mark("test_live_gate")
+    tap("Central");tap_text("Voltar ao modo real");tap_text("Voltar ao real")
+    scroll_top();scroll_to_text("MODO REAL");mark("return_real_explicit")
+    scroll_top();tap_text("Modo automático · desativado");scroll_top();scroll_to_text("Modo automático · ativado");mark("automatic_mode_toggle")
     tap_text("Modo automático · ativado");scroll_top();scroll_to_text("Modo automático · desativado");mark("manual_mode_restored")
     for label,title,name in [("Ao vivo","RESULTADOS DAS LOTERIAS","02-live"),("Histórico","FONTES E HISTÓRICO","03-history"),("Agenda","HORÁRIOS E EXTRAÇÕES","04-agenda"),("Mais","Sistema","05-more")]:
         tap(label)
