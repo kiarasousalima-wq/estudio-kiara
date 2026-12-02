@@ -86,6 +86,7 @@ def mark(name):
 try:
     adb("install","-r",sys.argv[1],timeout=90)
     adb("shell","pm","clear",PKG)
+    adb("shell","pm","grant",PKG,"android.permission.POST_NOTIFICATIONS")
     adb("logcat","-c")
     adb("shell","am","start","-W","-n",PKG+"/.MainActivity","--ez","kiara_test_static_clock","true")
     root=await_text("Servidor online conectado",210);mark("clean_launch_real_https")
@@ -110,6 +111,10 @@ try:
         root=await_text(title,30)
         assert any(n.get("content-desc")==label and n.get("clickable")=="true" for n in root.iter("node"))
         if label=="Agenda":await_text("Próxima extração",30);await_text("Próxima extração ·",30);mark("agenda_countdown")
+        if label=="Histórico":
+            tap("Histórico Ontem");await_text("Ontem",30);mark("yesterday_filter")
+            tap("Histórico Hoje");await_text("Hoje",30);mark("today_filter")
+            tap("Histórico Todos");mark("all_history_filter_restored")
         if label=="Mais":
             scroll_to_text("Aviso sonoro");scroll_to_text("Volume:");scroll_to_text("Testar som");mark("sound_controls_visible")
             tap_text("Testar som");await_audio("effect_started");mark("sound_test_action")
@@ -130,6 +135,18 @@ try:
                 tap_text("Fechar vinheta")
                 mark("clip_"+("opening" if "abertura" in label else "closing"))
             scroll_to_text("Fontes e histórico");scroll_to_text("Banco de histórico");mark("health_dashboard")
+            scroll_to_text("Recuperação e diagnóstico");scroll_to_text("Compartilhar diagnóstico");mark("diagnostic_action_visible")
+            scroll_to_text("Notificações em segundo plano")
+            tap_text("Ativar notificações")
+            scroll_to_text("Desativar notificações")
+            job=adb("shell","cmd","jobscheduler","get-job-state",PKG,"41501").decode(errors="replace").strip()
+            assert job and "unknown" not in job.lower() and "no such" not in job.lower(), "No scheduled background check"
+            mark("background_notice_scheduled")
+            tap_text("Desativar notificações")
+            scroll_to_text("Ativar notificações")
+            job=adb("shell","cmd","jobscheduler","get-job-state",PKG,"41501").decode(errors="replace").strip()
+            assert "unknown" in job.lower() or "no such" in job.lower(), "Background check not cancelled"
+            mark("background_notice_cancelled")
             scroll_top()
         screenshot(name);mark("nav_"+name)
         if label=="Ao vivo":
@@ -144,6 +161,21 @@ try:
     adb("shell","svc","wifi","disable")
     adb("shell","svc","data","disable")
     await_text("Sem internet",60);mark("offline_detected");await_media("espera");mark("media_wait_rendered");screenshot("06-offline")
+    tap("Histórico")
+    scroll_to_text("Histórico")
+    root=ui()
+    # An offline copy is permitted only in History. Absence is honest if no valid copy exists.
+    text=" ".join(n.get("text","") for n in root.iter("node"))
+    if "Cópia local do histórico" not in text and "Histórico sem conexão" not in text:
+        swipe(True);root=ui();text=" ".join(n.get("text","") for n in root.iter("node"))
+    assert "Cópia local do histórico" in text or "Histórico sem conexão" in text,"Missing offline history label"
+    if "Cópia local do histórico" in text:
+        assert "não revalidados" in text or "não revalidada" in text,"Offline copy not marked"
+        mark("offline_history_copy_identified")
+    else:mark("offline_history_unavailable_identified")
+    tap("Ao vivo");await_text("Nenhum dado disponível",30)
+    mark("offline_copy_never_used_live")
+    tap("Central")
     adb("shell","cmd","connectivity","airplane-mode","disable")
     adb("shell","svc","wifi","enable")
     adb("shell","svc","data","enable")
