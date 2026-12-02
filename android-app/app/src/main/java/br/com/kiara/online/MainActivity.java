@@ -48,6 +48,8 @@ public final class MainActivity extends Activity {
  KiaraLocalMedia localMedia;
  boolean musicEnabled=false;
  boolean transitionsEnabled=false;
+ boolean animalMotionEnabled=false;
+ Dialog animalLibraryDialog;
  boolean testMode=false;
  final TransitionRules transitionRules=new TransitionRules();
  TransitionRules.Scene lastTransitionScene;
@@ -80,6 +82,7 @@ public final class MainActivity extends Activity {
   soundVolume=Math.max(0,Math.min(100,prefs.getInt("sound_volume",45)));
   musicEnabled=prefs.getBoolean("music_enabled",false);
   transitionsEnabled=prefs.getBoolean("transitions_enabled",false);
+  animalMotionEnabled=prefs.getBoolean("animal_motion_enabled",false);
   testMode=prefs.getBoolean("local_test_mode",false);
   musicVolume=Math.max(0,Math.min(100,prefs.getInt("music_volume",25)));
   localMedia=new KiaraLocalMedia(this);
@@ -103,7 +106,7 @@ public final class MainActivity extends Activity {
   clock.setText(fortalezaClock());render();
  }
  @Override protected void onStart(){super.onStart();active=true;BackgroundNoticeJob.setForeground(true);epoch++;cm.registerDefaultNetworkCallback(callback);ui.post(poll);ui.post(ticker);syncMusic();}
- @Override protected void onStop(){active=false;BackgroundNoticeJob.setForeground(false);epoch++;baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
+ @Override protected void onStop(){active=false;BackgroundNoticeJob.setForeground(false);epoch++;baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);if(animalLibraryDialog!=null)animalLibraryDialog.dismiss();super.onStop();}
  @Override protected void onDestroy(){stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();if(previewDialog!=null)previewDialog.dismiss();worker.shutdownNow();super.onDestroy();}
  boolean hasInternet(){
   Network n=cm.getActiveNetwork();
@@ -417,7 +420,7 @@ public final class MainActivity extends Activity {
     Bitmap art=localMedia==null?null:localMedia.animalArt(number);
     if(art!=null){
      LinearLayout artRow=new LinearLayout(this);artRow.setGravity(Gravity.CENTER);artRow.setPadding(dp(2),0,dp(2),dp(4));
-     ImageView icon=new ImageView(this);icon.setImageBitmap(art);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+     ImageView icon=new AnimalMotionView(this,PresentationRules.animalGroup(number),animalMotionEnabled&&i==0&&(selected==0||selected==1||previewPane!=null)&&!previewPaused&&!testMode&&connected());icon.setImageBitmap(art);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
      int size=dp(compact?26:42);artRow.addView(icon,new LinearLayout.LayoutParams(size,size));
      LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-2,-2);ap.leftMargin=dp(3);artRow.addView(animal,ap);cell.addView(artRow);
     }else cell.addView(animal);
@@ -497,6 +500,40 @@ public final class MainActivity extends Activity {
   action(wrap,"Fechar vinheta",d::dismiss);
   d.setOnDismissListener(v->{clip.finish();clipDialog=null;cancelTransitions();});
   d.setContentView(wrap);d.show();
+ }
+ void animalLibraryControls(){
+  int available=0;
+  for(int group=1;group<=25;group++)if(localMedia.animalArtForGroup(group)!=null)available++;
+  LinearLayout p=card("Biblioteca dos 25 animais",available+" de 25 ilustrações locais disponíveis · movimentos 2D recuperados da etapa 13.");
+  Switch sw=new Switch(this);sw.setText("Movimento do animal em destaque");sw.setTextColor(INK);sw.setChecked(animalMotionEnabled);p.addView(sw);
+  sw.setOnCheckedChangeListener((v,on)->{animalMotionEnabled=on;prefs.edit().putBoolean("animal_motion_enabled",on).apply();});
+  action(p,"Abrir biblioteca de animais",this::openAnimalLibrary);
+  sub(p,"A biblioteca não representa uma extração. Movimentos desativados por padrão e respeitam a configuração de animações do Android.");
+ }
+ void openAnimalLibrary(){
+  if(animalLibraryDialog!=null)return;
+  Dialog dialog=new Dialog(this);animalLibraryDialog=dialog;
+  LinearLayout wrap=column();wrap.setPadding(dp(16),dp(16),dp(16),dp(16));wrap.setBackgroundColor(BG);
+  wrap.addView(text("Biblioteca de animais · prévia da arte",17,INK,true));
+  Spinner selector=new Spinner(this);String[] names=new String[25];for(int i=0;i<25;i++)names[i]=PresentationRules.animalLabelForGroup(i+1);
+  ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,names);
+  adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);selector.setAdapter(adapter);wrap.addView(selector);
+  FrameLayout image=new FrameLayout(this);wrap.addView(image,new LinearLayout.LayoutParams(-1,dp(200)));
+  TextView caption=text("",13,INK,false);wrap.addView(caption);
+  selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+   public void onItemSelected(AdapterView<?> parent,View view,int position,long id){
+    int group=position+1;image.removeAllViews();
+    Bitmap art=localMedia.animalArtForGroup(group);
+    if(art==null){caption.setText("Arte indisponível · "+names[position]);return;}
+    AnimalMotionView icon=new AnimalMotionView(MainActivity.this,group,true);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setImageBitmap(art);
+    icon.setContentDescription("Ilustração de "+names[position]);image.addView(icon,new FrameLayout.LayoutParams(-1,-1));
+    caption.setText(names[position]+" · movimento 2D original · "+AnimalMotion.duration(group)+" ms");
+   }
+   public void onNothingSelected(AdapterView<?> parent){image.removeAllViews();caption.setText("Selecione um animal.");}
+  });
+  action(wrap,"Fechar biblioteca",dialog::dismiss);
+  dialog.setOnDismissListener(v->{image.removeAllViews();animalLibraryDialog=null;});
+  dialog.setContentView(wrap);dialog.show();Window w=dialog.getWindow();if(w!=null)w.setLayout(-1,-2);
  }
  void transitionControls(){
   LinearLayout p=card("Vinhetas recuperadas","Abertura e encerramento originais de ensaio do PC. Não são a arte final aprovada.");
@@ -683,6 +720,7 @@ public final class MainActivity extends Activity {
     sourcesPanel();
     recoveryPanel();
     noticePanel();
+    animalLibraryControls();
     break;
   }
  }
@@ -709,8 +747,9 @@ final class KiaraLocalMedia {
   musicAvailable=exists(MUSIC);effectAvailable=exists(EFFECT);
  }
  private boolean exists(String name){try(AssetFileDescriptor fd=context.getAssets().openFd(name)){return fd.getLength()>0;}catch(Exception e){return false;}}
- Bitmap animalArt(String number){
-  String path=PresentationRules.animalAsset(number);if(path.isEmpty()||missing.contains(path))return null;
+ Bitmap animalArt(String number){return animalArtForGroup(PresentationRules.animalGroup(number));}
+ Bitmap animalArtForGroup(int group){
+  String path=PresentationRules.animalAssetForGroup(group);if(path.isEmpty()||missing.contains(path))return null;
   Bitmap b=artwork.get(path);if(b!=null)return b;
   try(InputStream in=context.getAssets().open(path)){
    BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=2;
