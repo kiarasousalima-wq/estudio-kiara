@@ -1,4 +1,4 @@
-name: Kiara - verificar HTTPS em produção sem build Android
+name: Kiara - investigar disponibilidade dos resultados em produção
 on:
   pull_request:
     branches: [android/interface-pc]
@@ -8,8 +8,19 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v4
-      - name: Reutilizar verificação HTTPS existente
-        run: python3 android-app/online/check_https.py
+      - name: Consultar indicadores existentes sem imprimir premiações
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          url = "https://kiara-android-online.onrender.com/v1/state"
+          with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept":"application/json"}),timeout=90) as r:
+              assert r.status == 200 and r.url == url
+              data=json.loads(r.read(262145))
+          keys=("bichocerto/rio","bichocerto/look","bicholoterias/rio","bicholoterias/look","caixa_federal/federal","bicholoterias/federal","resultadofacil/federal")
+          allowed={"indisponível","consultado","formato não validado","resultado validado"}
+          health=data.get("source_health",{})
+          result={"http":200,"checked_at":data.get("checked_at"),"feed_status":data.get("feed_status"),"archive_status":data.get("archive_status"),"counts":{k:len(data.get(k,[])) for k in ("live","history","agenda")},"source_health":{k:health.get(k,{}).get("status") if health.get(k,{}).get("status") in allowed else "unknown" for k in keys}}
+          print(json.dumps(result,ensure_ascii=False))
+          PY
