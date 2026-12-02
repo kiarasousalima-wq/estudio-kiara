@@ -54,12 +54,12 @@ final class PresentationRules {
     enum Phase { WAITING, PENDING, DELAYED, RESULT }
     static Phase phase(long now,long scheduled,long verifiedDraw,long receivedAt) {
         boolean valid=verifiedDraw>=0 && verifiedDraw<=now;
-        long end=valid?Math.max(verifiedDraw,Math.min(receivedAt,now))+20*MINUTE:-1L;
+        if(!valid)verifiedDraw=-1L;
+        long observation=valid&&receivedAt>=verifiedDraw&&receivedAt<=now?receivedAt:verifiedDraw;
+        long end=valid?observation+20*MINUTE:-1L;
         if(scheduled>=0 && scheduled>verifiedDraw && scheduled-10*MINUTE<=now && now<scheduled+90*MINUTE)
             return now>=scheduled+30*MINUTE?Phase.DELAYED:Phase.PENDING;
         if(valid && now<end)return Phase.RESULT;
-        if(scheduled>=0 && scheduled>verifiedDraw && scheduled-10*MINUTE<=now && now<scheduled+90*MINUTE)
-            return Phase.PENDING;
         return Phase.WAITING;
     }
     static int scheduledGame(long now,long[] scheduled,long[] verified,long[] received,int fallback) {
