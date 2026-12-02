@@ -49,13 +49,13 @@ final class PresentationRules {
         int end=Integer.parseInt(number.substring(number.length()-2));
         return end==0?25:(end-1)/4+1;
     }
-    static String animalLabel(String number) {
-        int group=animalGroup(number);
-        return group==0?"":String.format(Locale.ROOT,"%02d · %s",group,ANIMALS[group-1]);
+    static String animalLabel(String number) {return animalLabelForGroup(animalGroup(number));}
+    static String animalLabelForGroup(int group){
+        return group<1||group>25?"":String.format(Locale.ROOT,"%02d · %s",group,ANIMALS[group-1]);
     }
-    static String animalAsset(String number) {
-        int group=animalGroup(number);
-        return group==0?"":"kiara/animals/"+ANIMAL_FILES[group-1]+".png";
+    static String animalAsset(String number) {return animalAssetForGroup(animalGroup(number));}
+    static String animalAssetForGroup(int group){
+        return group<1||group>25?"":"kiara/animals/"+ANIMAL_FILES[group-1]+".png";
     }
     // Adapted from the verified desktop presentation() window.
     // receivedAt is an observation on this device, never a claimed source publication time.
