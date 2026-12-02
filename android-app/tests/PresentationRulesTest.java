@@ -54,6 +54,20 @@ public final class PresentationRulesTest {
         int c=PresentationRules.scheduledGame(n,new long[]{n+2*m,n+2*m,-1},new long[]{-1,-1,-1},new long[]{-1,-1,-1},2);
         int d=PresentationRules.scheduledGame(n+m,new long[]{n+2*m,n+2*m,-1},new long[]{-1,-1,-1},new long[]{-1,-1,-1},2);
         eq(c!=d,true,"active modalities alternate by minute");
+        java.util.Set<String> files=new java.util.HashSet<>();
+        for(int i=0;i<100;i++){
+            String value=String.format(java.util.Locale.ROOT,"%04d",i);
+            int expected=i==0?25:(i-1)/4+1;
+            if(PresentationRules.animalGroup(value)!=expected)throw new AssertionError("animal group "+i);
+            String asset=PresentationRules.animalAsset(value);
+            if(!asset.matches("kiara/animals/[a-z]+\\.png"))throw new AssertionError("asset "+i);
+            files.add(asset);
+        }
+        eq(files.size(),25,"all one hundred endings and 25 distinct original paths");
+        eq(PresentationRules.animalAsset("0000"),"kiara/animals/vaca.png","zero uses original Vaca");
+        eq(PresentationRules.animalAsset("0001"),"kiara/animals/avestruz.png","first group art");
+        eq(PresentationRules.animalAsset("062"),"kiara/animals/leao.png","centena art");
+        eq(PresentationRules.animalAsset(""),"","missing value no art");
         System.out.println("TOTAL "+checks+" PASS");
     }
 }
