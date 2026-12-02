@@ -103,6 +103,28 @@ public final class ContractInstrumentation extends Instrumentation {
             copy.replace(validHistory,NOW);
             check(copy.read(NOW+SnapshotRules.MAX_AGE+1)==null,"retention still bounded");
             copy.clear();
+            // Recovered PC 5.1 history withdrawal gate, shared by all Android feed consumers.
+            JSONObject oldResult=historical(7);
+            JSONObject canceled=historical(7).put("draw_at","2026-12-02T09:20:00-03:00").put("canceled_at",CHECKED);
+            JSONObject retired=historical(7).put("draw_at","2026-12-02T08:20:00-03:00").put("publication",new JSONObject().put("action","retirado"));
+            JSONObject validOther=historical(7).put("game","look");
+            JSONObject conflictMark=record("conflict",0);
+            JSONObject combined=new JSONObject().put("checked_at",CHECKED)
+                .put("live",new JSONArray().put(oldResult).put(validOther))
+                .put("history",new JSONArray().put(oldResult).put(canceled).put(retired).put(validOther))
+                .put("position_checks",new JSONArray().put(record("partial",1)).put(conflictMark))
+                .put("withdrawals",new JSONArray().put(new JSONArray().put("rio").put("2026-12-02T14:20:00Z")));
+            OnlineClient.enforceWithdrawals(combined);
+            check(combined.getJSONArray("live").length()==1,"withdrawn result cannot return live");
+            check("look".equals(combined.getJSONArray("live").getJSONObject(0).getString("game")),"other modality unaffected");
+            check(combined.getJSONArray("history").length()==1,"withdrawn and canceled history excluded");
+            check(combined.getJSONArray("position_checks").length()==1,"contradictory partial removed");
+            JSONObject cleanConflict=PositionChecks.latest(combined,"rio",NOW);
+            check(cleanConflict!=null&&cleanConflict.getJSONArray("prizes").isNull(0),"conflict marker remains empty");
+            JSONObject malformed=new JSONObject().put("withdrawals",new JSONArray().put(new JSONArray().put("rio")));
+            boolean badWithdrawal=false;
+            try{OnlineClient.enforceWithdrawals(malformed);}catch(Exception e){badWithdrawal=true;}
+            check(badWithdrawal,"malformed withdrawal does not silently pass");
             out.putString("stream","KIARA_CONTRACTS_PASS "+count+"\n");
             finish(Activity.RESULT_OK,out);
         }catch(Throwable e){
