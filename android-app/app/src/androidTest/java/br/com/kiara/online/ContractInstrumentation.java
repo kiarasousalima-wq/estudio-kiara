@@ -125,6 +125,25 @@ public final class ContractInstrumentation extends Instrumentation {
             boolean badWithdrawal=false;
             try{OnlineClient.enforceWithdrawals(malformed);}catch(Exception e){badWithdrawal=true;}
             check(badWithdrawal,"malformed withdrawal does not silently pass");
+            // The actual upstream-linked shared library must load on the x86_64 emulator.
+            check(android.os.Process.is64Bit()&&NativeVoice.available(),"native library available");
+            long voiceSession=NativeVoice.createSession();
+            check(voiceSession>0,"native session allocated");
+            try{
+                boolean doubleSessionRejected=false;
+                try{NativeVoice.createSession();}catch(IllegalStateException e){doubleSessionRejected=true;}
+                check(doubleSessionRejected,"second session rejected");
+                boolean noModelRejected=false;
+                try{NativeVoice.run(voiceSession,new float[1600]);}catch(IllegalStateException e){noModelRejected=true;}
+                check(noModelRejected,"inference without model rejected");
+                NativeVoice.cancel(voiceSession);
+                boolean canceledRejected=false;
+                try{NativeVoice.loadModel(voiceSession,"/nonexistent-model.bin");}catch(IllegalStateException e){canceledRejected=true;}
+                check(canceledRejected,"canceled session cannot load model");
+            }finally{NativeVoice.release(voiceSession);}
+            long nextVoice=NativeVoice.createSession();
+            check(nextVoice>0&&nextVoice!=voiceSession,"session released and reusable");
+            NativeVoice.release(nextVoice);
             out.putString("stream","KIARA_CONTRACTS_PASS "+count+"\n");
             finish(Activity.RESULT_OK,out);
         }catch(Throwable e){
