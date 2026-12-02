@@ -148,6 +148,13 @@ try:
             job=stopped.stdout.decode(errors="replace").strip().lower()
             assert "unknown" in job or "no such" in job, "Background check not cancelled"
             mark("background_notice_cancelled")
+            scroll_to_text("Biblioteca dos 25 animais")
+            scroll_to_text("25 de 25 ilustrações locais disponíveis")
+            tap_text("Abrir biblioteca de animais")
+            await_text("Biblioteca de animais · prévia da arte",30)
+            await_text("01 · Avestruz · movimento 2D original · 2500 ms",30)
+            mark("original_catalog_preview")
+            tap_text("Fechar biblioteca")
             scroll_top()
         screenshot(name);mark("nav_"+name)
         if label=="Ao vivo":
