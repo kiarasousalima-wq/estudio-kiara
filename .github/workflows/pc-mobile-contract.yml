@@ -1,5 +1,10 @@
 name: Kiara PC Mobile - regressao isolada
 on:
+  push:
+    branches: [mobile/ensaio-0.2-421]
+    paths:
+      - 'ESTUDIO_KIARA_3/**'
+      - '.github/workflows/pc-mobile-contract.yml'
   pull_request:
     branches: [main]
     paths:
