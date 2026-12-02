@@ -9,7 +9,8 @@ from kiara3.storage import Store
 
 class FakeOBS:
     def __init__(self):
-        self.config={"scene_map":{k:"Auto" for k in ("espera","resultados","emergencia","encerrada")}}
+        self.config={"url":"ws://127.0.0.1:4455",
+                     "scene_map":{k:"Auto" for k in ("espera","resultados","emergencia","encerrada")}}
         self._enabled=True
         self.current="Inicial"
         self.calls=[]
