@@ -1,0 +1,166 @@
+name: Kiara Android consolidada - build e homologação interna
+on:
+  push:
+    branches: [android/manutencao-base-r236]
+    paths: ['android-app/app/**', 'android-app/tests/**', 'android-app/online/**', '.github/workflows/android-central-completa-v4.yml']
+  pull_request:
+    branches: [android/interface-pc]
+    paths: ['android-app/app/**', 'android-app/tests/**', 'android-app/online/**', '.github/workflows/android-central-completa-v4.yml']
+permissions:
+  contents: read
+concurrency:
+  group: kiara-consolidation-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  server-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir projeção existente e contrato opcional, sem rede
+        working-directory: android-app/online
+        run: |
+          python3 -m unittest discover -s tests -p 'test_feed.py' -v
+          python3 -m unittest discover -s tests -p 'test_position_checks.py' -v
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          # PR caches are scoped to the merge ref. Save only for branches owned by this repository.
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Verificar regras nativas sem simulador
+        run: |
+          mkdir -p "$RUNNER_TEMP/kiara-tests"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/kiara-tests" android-app/app/src/main/java/br/com/kiara/online/PresentationRules.java android-app/app/src/main/java/br/com/kiara/online/TransitionRules.java android-app/tests/PresentationRulesTest.java android-app/tests/TransitionRulesTest.java android-app/app/src/main/java/br/com/kiara/online/LocalOperation.java android-app/tests/LocalOperationTest.java android-app/app/src/main/java/br/com/kiara/online/SnapshotRules.java android-app/tests/SnapshotRulesTest.java android-app/app/src/main/java/br/com/kiara/online/NoticeRules.java android-app/tests/NoticeRulesTest.java android-app/app/src/main/java/br/com/kiara/online/AnimalMotion.java android-app/tests/AnimalMotionTest.java
+          java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.PresentationRulesTest
+          java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.TransitionRulesTest
+          java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.LocalOperationTest
+          java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.SnapshotRulesTest
+          java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.NoticeRulesTest
+          java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.AnimalMotionTest
+      - name: Preparar apenas midias sinteticas internas
+        run: |
+          mkdir -p android-app/app/src/main/assets/kiara
+          cp android-app/media/fixtures/*.mp4 android-app/app/src/main/assets/kiara/
+          cd android-app/app/src/main/assets/kiara
+          echo "67a607dca93a93e50897d7088626396c17aedab280e213085e74645b26596088  espera.mp4" | sha256sum -c -
+          echo "f43e5c209f33915f2a10443825a4ccef79e9b31b0de47df8c6eacef5c5413ceb  resultados.mp4" | sha256sum -c -
+      - name: Gerar fixtures de arte e áudio exclusivamente para ensaio
+        run: |
+          python3 - <<'PY'
+          import pathlib,struct,zlib,wave,math
+          base=pathlib.Path("android-app/app/src/main/assets/kiara")
+          art=base/"animals"; audio=base/"audio"
+          art.mkdir(exist_ok=True); audio.mkdir(exist_ok=True)
+          names="avestruz aguia burro borboleta cachorro cabra carneiro camelo cobra coelho cavalo elefante galo gato jacare leao macaco porco pavao peru touro tigre urso veado vaca".split()
+          def chunk(kind, data):
+              return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+          for i,name in enumerate(names):
+              color=bytes(((40+i*7)%256,100,180))
+              data=b"".join(b"\x00"+color*256 for _ in range(256))
+              png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",256,256,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(data))+chunk(b"IEND",b"")
+              (art/(name+".png")).write_bytes(png)
+          for name,duration in [("ambiente",2),("bingo",.2)]:
+              with wave.open(str(audio/(name+".wav")),"wb") as w:
+                  w.setparams((1,2,22050,0,"NONE","not compressed"))
+                  w.writeframes(b"".join(struct.pack("<h",int(300*math.sin(2*math.pi*440*n/22050))) for n in range(int(22050*duration))))
+          assert len(list(art.glob("*.png")))==25
+          print("27 synthetic media fixtures, internal only")
+          PY
+      - name: Preparar vinhetas fictícias para testar reprodução (não distribuir)
+        run: |
+          mkdir -p android-app/app/src/main/assets/kiara/vinhetas
+          cp android-app/app/src/main/assets/kiara/espera.mp4 android-app/app/src/main/assets/kiara/vinhetas/abertura.mp4
+          cp android-app/app/src/main/assets/kiara/resultados.mp4 android-app/app/src/main/assets/kiara/vinhetas/encerramento.mp4
+      - name: Compilar e validar release
+        run: |
+          # Keep the pinned toolchain and already downloaded artifacts. Never refresh
+          # all dependencies in response to a server rate limit.
+          set -o pipefail
+          tasks=(:app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease)
+          if gradle -p android-app --no-daemon --max-workers=2 "${tasks[@]}" 2>&1 | tee "$RUNNER_TEMP/kiara-gradle.log"; then
+            exit 0
+          fi
+          if grep -Eq 'status code (429|50[234])' "$RUNNER_TEMP/kiara-gradle.log"; then
+            echo "Temporary repository throttling; retaining downloaded dependencies."
+            sleep 45
+            gradle -p android-app --no-daemon --max-workers=2 "${tasks[@]}"
+          else
+            exit 1
+          fi
+      - name: Verificar pacote, identidade e versão
+        run: |
+          mkdir -p release-internal
+          cp android-app/app/build/outputs/apk/release/app-release-unsigned.apk release-internal/
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging release-internal/app-release-unsigned.apk | tee release-internal/badging.txt
+          grep -q "name='br.com.kiara.online' versionCode='5' versionName='1.3-consolidada'" release-internal/badging.txt
+          if grep -q 'application-debuggable' release-internal/badging.txt; then exit 1; fi
+          (cd release-internal && sha256sum app-release-unsigned.apk > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android-app/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_V4_UNSIGNED_PRIVATE_ASSEMBLY
+          path: release-internal/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_V4_EMULATOR_INTERNAL
+          path: android-app/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_V4_CONTRACT_INTERNAL
+          path: android-app/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+  emulator:
+    needs: [build, server-contract]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_V4_EMULATOR_INTERNAL
+          path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_V4_CONTRACT_INTERNAL
+          path: contract-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install -r apk/app-debug.apk
+            adb install -r contract-apk/app-debug-androidTest.apk
+            mkdir -p android-smoke
+            adb shell am instrument -w br.com.kiara.online.test/br.com.kiara.online.ContractInstrumentation | tee android-smoke/contracts.txt
+            grep -q 'KIARA_CONTRACTS_PASS 41' android-smoke/contracts.txt
+            python3 android-app/tests/emulator_smoke.py apk/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_V4_SMOKE_REPORT
+          path: android-smoke/
+          if-no-files-found: warn
