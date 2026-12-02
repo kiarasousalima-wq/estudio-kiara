@@ -5,6 +5,9 @@ on:
     paths: ['android-app/app/**', 'android-app/tests/**', '.github/workflows/android-central-completa-v4.yml']
 permissions:
   contents: read
+concurrency:
+  group: kiara-consolidation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -26,8 +29,9 @@ jobs:
       - name: Verificar regras nativas sem simulador
         run: |
           mkdir -p "$RUNNER_TEMP/kiara-tests"
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/kiara-tests" android-app/app/src/main/java/br/com/kiara/online/PresentationRules.java android-app/tests/PresentationRulesTest.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/kiara-tests" android-app/app/src/main/java/br/com/kiara/online/PresentationRules.java android-app/app/src/main/java/br/com/kiara/online/TransitionRules.java android-app/tests/PresentationRulesTest.java android-app/tests/TransitionRulesTest.java
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.PresentationRulesTest
+          java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.TransitionRulesTest
       - name: Preparar apenas midias sinteticas internas
         run: |
           mkdir -p android-app/app/src/main/assets/kiara
@@ -57,6 +61,11 @@ jobs:
           assert len(list(art.glob("*.png")))==25
           print("27 synthetic media fixtures, internal only")
           PY
+      - name: Preparar vinhetas fictícias para testar reprodução (não distribuir)
+        run: |
+          mkdir -p android-app/app/src/main/assets/kiara/vinhetas
+          cp android-app/app/src/main/assets/kiara/espera.mp4 android-app/app/src/main/assets/kiara/vinhetas/abertura.mp4
+          cp android-app/app/src/main/assets/kiara/resultados.mp4 android-app/app/src/main/assets/kiara/vinhetas/encerramento.mp4
       - name: Compilar e validar release
         run: gradle -p android-app --no-daemon :app:assembleRelease :app:assembleDebug :app:lintRelease
       - name: Verificar pacote, identidade e versão
