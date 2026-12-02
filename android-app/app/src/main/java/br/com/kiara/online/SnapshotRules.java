@@ -16,7 +16,7 @@ final class SnapshotRules {
     static int positions(String game){return "federal".equals(game)?5:7;}
     static boolean validPrize(String game,int index,String value){
         if(!validGame(game)||index<0||index>=positions(game)||value==null)return false;
-        return value.matches("federal".equals(game)?"[0-9]{5,6}":index==6?"[0-9]{3}":"[0-9]{4}");
+        return value.matches("federal".equals(game)?"[0-9]{5,6}":index==6?"[0-9]{3,4}":"[0-9]{4}");
     }
     static boolean historicalDraw(long now,long draw,long checked){
         return draw>=0&&draw<=checked&&checked<=now;
