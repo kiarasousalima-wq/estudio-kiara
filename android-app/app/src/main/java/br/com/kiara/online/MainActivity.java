@@ -44,6 +44,7 @@ public final class MainActivity extends Activity {
  KiaraLocalMedia localMedia;
  boolean musicEnabled=false;
  boolean transitionsEnabled=false;
+ boolean testMode=false;
  final TransitionRules transitionRules=new TransitionRules();
  TransitionRules.Scene lastTransitionScene;
  TransitionRules.Action nextTransition=TransitionRules.Action.NONE;
@@ -72,6 +73,7 @@ public final class MainActivity extends Activity {
   soundVolume=Math.max(0,Math.min(100,prefs.getInt("sound_volume",45)));
   musicEnabled=prefs.getBoolean("music_enabled",false);
   transitionsEnabled=prefs.getBoolean("transitions_enabled",false);
+  testMode=prefs.getBoolean("local_test_mode",false);
   musicVolume=Math.max(0,Math.min(100,prefs.getInt("music_volume",25)));
   localMedia=new KiaraLocalMedia(this);
   root=column();root.setBackgroundColor(BG);setContentView(root);
@@ -237,14 +239,14 @@ public final class MainActivity extends Activity {
   }
   // First sync/reconnect establishes a baseline; unchanged or archived data never triggers sound.
   seenResults.putAll(next);if(seenResults.size()>128){seenResults.clear();seenResults.putAll(next);}
-  if(changed&&soundEnabled&&!previewPaused)playTone();
+  if(changed&&soundEnabled&&LocalOperation.automaticAudio(previewPaused,testMode,true))playTone();
   baselineReady=true;
  }
  void releaseTone(){if(tone!=null){try{tone.release();}catch(RuntimeException ignored){}tone=null;}if(localMedia!=null)localMedia.stopEffect();}
  void stopLocalAudio(){releaseTone();if(localMedia!=null)localMedia.stopAll();}
  void syncMusic(){
   if(localMedia==null)return;
-  if(active&&musicEnabled&&!previewPaused&&connected()&&hasInternet())localMedia.playMusic(musicVolume);
+  if(active&&musicEnabled&&LocalOperation.automaticAudio(previewPaused,testMode,connected())&&hasInternet())localMedia.playMusic(musicVolume);
   else localMedia.stopMusic();
  }
  void playTone(){
@@ -258,12 +260,39 @@ public final class MainActivity extends Activity {
   }catch(RuntimeException ignored){releaseTone();}
  }
  void toggleAuto(){cancelTransitions();autoPreview=!autoPreview;prefs.edit().putBoolean("auto_preview",autoPreview).apply();render();}
- void togglePause(){cancelTransitions();previewPaused=!previewPaused;if(previewPaused)stopLocalAudio();else syncMusic();prefs.edit().putBoolean("preview_paused",previewPaused).apply();render();}
+ void togglePause(){
+  if(previewPaused){
+   new AlertDialog.Builder(this).setTitle("Retomar prévia?")
+     .setMessage(testMode?"O modo de teste continuará ativo. Nenhum resultado real será exibido na prévia.":"A prévia voltará a seguir os dados verificados e a modalidade escolhida.")
+     .setNegativeButton("Cancelar",null).setPositiveButton("Retomar", (d,w)->setPaused(false)).show();
+  }else setPaused(true);
+ }
+ void setPaused(boolean value){
+  cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();previewPaused=value;
+  if(previewPaused)stopLocalAudio();else syncMusic();
+  prefs.edit().putBoolean("preview_paused",previewPaused).apply();render();
+ }
+ void toggleTestMode(){
+  boolean desired=!testMode;
+  new AlertDialog.Builder(this).setTitle(desired?"Ativar modo de teste local?":"Voltar ao modo real?")
+   .setMessage(desired?"A prévia e a aba Ao vivo exibirão somente espaços vazios de ensaio. O histórico real permanece separado. Não haverá publicação nem alteração do banco.":"Os dados verificados poderão reaparecer. A pausa de emergência continuará ativa se estiver ligada.")
+   .setNegativeButton("Cancelar",null).setPositiveButton(desired?"Ativar teste":"Voltar ao real",(d,w)->{
+    cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();testMode=desired;
+    prefs.edit().putBoolean("local_test_mode",testMode).apply();
+    stopLocalAudio();if(!testMode)syncMusic();render();
+   }).show();
+ }
+ void operationControls(LinearLayout l){
+  LocalOperation.Output output=LocalOperation.output(previewPaused,testMode,connected());
+  sub(l,output==LocalOperation.Output.EMERGENCY?"EMERGÊNCIA ATIVA · saída local bloqueada":testMode?"MODO TESTE · nenhum número real na prévia":output==LocalOperation.Output.OFFLINE?"MODO REAL · aguardando conexão":"MODO REAL · dados verificados");
+  action(l,testMode?"Voltar ao modo real":"Ativar modo de teste",this::toggleTestMode);
+  sub(l,"O modo e a pausa ficam salvos neste aparelho. Não alteram fontes, histórico, servidor ou OBS.");
+ }
  void presentationControls(LinearLayout l){
   sub(l,autoPreview?"Prévia automática: entra na janela 10 min antes do horário de referência, exibe resultado por até 20 min após a observação válida e volta à espera. Alterna modalidades ativas por minuto.":"Prévia manual: acompanha a modalidade escolhida nas abas.");
   action(l,autoPreview?"Modo automático · ativado":"Modo automático · desativado",this::toggleAuto);
   action(l,previewPaused?"Retomar prévia":"Pausar prévia",this::togglePause);
-  sub(l,"A pausa é apenas neste aparelho; não controla o OBS nem uma transmissão externa.");
+  operationControls(l);
  }
  void audioControls(){
   LinearLayout l=card("Aviso sonoro","Som opcional somente para resultados verificados recebidos durante uso do aplicativo. Sem alertas para o histórico ou na primeira conexão.");
@@ -367,11 +396,12 @@ public final class MainActivity extends Activity {
   TextView band=text("RESULTADOS DAS LOTERIAS",12,INK,true);band.setGravity(Gravity.CENTER);band.setPadding(dp(6),dp(8),dp(6),dp(8));band.setBackground(box(GOLD,GOLD,7));frame.addView(band);
   int game=previewGame();lastPreviewGame=game;lastPreviewPhase=phaseKey(game);
   PresentationRules.Phase phase=previewPhase(game);
-  JSONObject item=previewPaused||(autoPreview&&phase!=PresentationRules.Phase.RESULT)?null:latestFor(list("live"),game);
+  LocalOperation.Output output=LocalOperation.output(previewPaused,testMode,connected());
+  JSONObject item=output!=LocalOperation.Output.REAL||(autoPreview&&phase!=PresentationRules.Phase.RESULT)?null:latestFor(list("live"),game);
   String waitingHeading=autoPreview&&phase==PresentationRules.Phase.DELAYED?"RESULTADO ATRASADO":autoPreview&&phase==PresentationRules.Phase.PENDING?"RESULTADOS · AGUARDANDO PUBLICAÇÃO":"AGUARDANDO RESULTADOS";
-  TextView heading=text(previewPaused?"PRÉVIA PAUSADA":item==null?waitingHeading:item.optString("label",games[game]),17,Color.WHITE,true);heading.setGravity(Gravity.CENTER);heading.setPadding(0,dp(14),0,dp(10));frame.addView(heading);
-  boolean resultWindow=autoPreview&&connected()&&!previewPaused&&(phase==PresentationRules.Phase.PENDING||phase==PresentationRules.Phase.DELAYED||phase==PresentationRules.Phase.RESULT);
-  String sourceText=previewPaused?"Pausa local de segurança":item!=null?games[game]+" • "+item.optString("date","")+" • Resultado recebido":!connected()?"Conexão indisponível":resultWindow?games[game]+" • Horário de referência · aguardando fonte":autoPreview?games[game]+" • Fora da janela de apresentação":games[game]+" • Nenhuma extração verificada";
+  TextView heading=text(previewPaused?"PRÉVIA PAUSADA":testMode?"MODO TESTE · SEM RESULTADOS REAIS":item==null?waitingHeading:item.optString("label",games[game]),17,Color.WHITE,true);heading.setGravity(Gravity.CENTER);heading.setPadding(0,dp(14),0,dp(10));frame.addView(heading);
+  boolean resultWindow=autoPreview&&output==LocalOperation.Output.REAL&&(phase==PresentationRules.Phase.PENDING||phase==PresentationRules.Phase.DELAYED||phase==PresentationRules.Phase.RESULT);
+  String sourceText=previewPaused?"Emergência local · números ocultos":testMode?"Ensaio local · nenhum resultado publicado":item!=null?games[game]+" • "+item.optString("date","")+" • Resultado recebido":!connected()?"Conexão indisponível":resultWindow?games[game]+" • Horário de referência · aguardando fonte":autoPreview?games[game]+" • Fora da janela de apresentação":games[game]+" • Nenhuma extração verificada";
   TextView source=text(sourceText,12,0xfff3cbe5,false);source.setGravity(Gravity.CENTER);frame.addView(source);
   addCountdown(frame,GOLD);
   LinearLayout scene=new LinearLayout(this);scene.setGravity(Gravity.CENTER_VERTICAL);
@@ -381,9 +411,9 @@ public final class MainActivity extends Activity {
   avatarParams.rightMargin=dp(8);scene.addView(avatar,avatarParams);
   LinearLayout table=column();table.setPadding(dp(5),dp(5),dp(5),dp(5));table.setBackground(box(PANEL,LINE,8));
   scene.addView(table,new LinearLayout.LayoutParams(0,-2,2));
-  if(item!=null||resultWindow)prizeTable(table,item,game,true);
+  if(item!=null||resultWindow||output==LocalOperation.Output.TEST)prizeTable(table,item,game,true);
   else {TextView waiting=text(previewPaused?"Prévia pausada":"Aguardando publicação",15,INK,true);waiting.setGravity(Gravity.CENTER);table.addView(waiting);sub(table,previewPaused?"Use Retomar prévia na Central.":"Os resultados confirmados aparecerão aqui.");}
-  TextView footer=text(connected()?"●  CONSULTA ONLINE":"○  AGUARDANDO CONEXÃO",11,GOLD,true);footer.setGravity(Gravity.CENTER);footer.setPadding(0,dp(14),0,0);frame.addView(footer);
+  TextView footer=text(previewPaused?"PAUSA DE SEGURANÇA":testMode?"TESTE LOCAL · NÃO PUBLICAR":connected()?"●  CONSULTA ONLINE":"○  AGUARDANDO CONEXÃO",11,GOLD,true);footer.setGravity(Gravity.CENTER);footer.setPadding(0,dp(14),0,0);frame.addView(footer);
   return frame;
  }
  TransitionRules.Scene transitionScene(){
@@ -401,7 +431,7 @@ public final class MainActivity extends Activity {
   if(countdown==activeGames)return TransitionRules.Scene.COUNTDOWN;
   return TransitionRules.Scene.ACTIVE;
  }
- boolean transitionAllowed(){return active&&connected()&&autoPreview&&!previewPaused&&transitionsEnabled&&(selected==0||previewPane!=null)&&clipDialog==null;}
+ boolean transitionAllowed(){return active&&connected()&&autoPreview&&!previewPaused&&!testMode&&transitionsEnabled&&(selected==0||previewPane!=null)&&clipDialog==null;}
  void cancelTransitions(){
   transitionRules.step(false,null);lastTransitionScene=null;nextTransition=TransitionRules.Action.NONE;
   if(activeClip!=null){activeClip.finish();activeClip=null;}
@@ -449,7 +479,9 @@ public final class MainActivity extends Activity {
   d.setContentView(wrap);d.show();Window w=d.getWindow();if(w!=null)w.setLayout(-1,-1);
  }
  void liveResults(){
-  filters();JSONObject item=latestFor(list("live"),modality);
+  filters();
+  if(testMode){LinearLayout p=card("MODO TESTE · SEM RESULTADOS REAIS","Estrutura de ensaio isolada. Nenhum resultado recebido será exibido nesta aba.");prizeTable(p,null,modality,false);return;}
+  JSONObject item=latestFor(list("live"),modality);
   if(item==null)card("Nenhum dado disponível",connected()?"Nenhuma extração de "+games[modality]+" publicada.":detail);
   LinearLayout panel=card(games[modality].toUpperCase(new Locale("pt","BR")),item==null?"Aguardando publicação":item.optString("label","Extração")+"  •  "+item.optString("date",""));
   prizeTable(panel,item,modality,false);
@@ -504,6 +536,7 @@ public final class MainActivity extends Activity {
   status.setBackground(box(connected()?0xffe1f5e9:0xfff9dcf3,connected()?0xffa6c9b1:LINE,12));
   for(int i=0;i<nav.getChildCount();i++){TextView t=(TextView)nav.getChildAt(i);t.setTextColor(i==selected?Color.WHITE:INK);t.setBackground(box(i==selected?PINK:PANEL,i==selected?PINK:PANEL,10));}
   content.removeAllViews();
+  if(testMode)card("Modo de teste local","Prévia e Ao vivo isoladas. Histórico e agenda continuam sendo consultas reais identificadas.");
   switch(selected){
    case 0:
     title("CENTRAL DE TRANSMISSÃO","Kiara ao vivo");
