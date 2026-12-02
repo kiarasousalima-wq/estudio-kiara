@@ -21,9 +21,24 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_position_checks.py' -v
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reaproveitar Whisper.cpp oficial em revisão fixa
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: a8d002cfd879315632a579e73f0148d06959de36
+          path: .kiara-whisper
+          persist-credentials: false
+      - name: Conferir origem e preservar licença
+        run: |
+          test "$(git -C .kiara-whisper rev-parse HEAD)" = 'a8d002cfd879315632a579e73f0148d06959de36'
+          mkdir -p android-app/app/src/main/assets/licenses
+          cp .kiara-whisper/LICENSE android-app/app/src/main/assets/licenses/whisper.cpp.txt
+          if test -f .kiara-whisper/ggml/LICENSE; then cp .kiara-whisper/ggml/LICENSE android-app/app/src/main/assets/licenses/ggml.txt; fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,17 +52,18 @@ jobs:
         with:
           packages: 'platform-tools'
           log-accepted-android-sdk-licenses: 'false'
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
       - name: Verificar regras nativas sem simulador
         run: |
           mkdir -p "$RUNNER_TEMP/kiara-tests"
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/kiara-tests" android-app/app/src/main/java/br/com/kiara/online/PresentationRules.java android-app/app/src/main/java/br/com/kiara/online/TransitionRules.java android-app/tests/PresentationRulesTest.java android-app/tests/TransitionRulesTest.java android-app/app/src/main/java/br/com/kiara/online/LocalOperation.java android-app/tests/LocalOperationTest.java android-app/app/src/main/java/br/com/kiara/online/SnapshotRules.java android-app/tests/SnapshotRulesTest.java android-app/app/src/main/java/br/com/kiara/online/NoticeRules.java android-app/tests/NoticeRulesTest.java android-app/app/src/main/java/br/com/kiara/online/AnimalMotion.java android-app/tests/AnimalMotionTest.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/kiara-tests" android-app/app/src/main/java/br/com/kiara/online/PresentationRules.java android-app/app/src/main/java/br/com/kiara/online/TransitionRules.java android-app/tests/PresentationRulesTest.java android-app/tests/TransitionRulesTest.java android-app/app/src/main/java/br/com/kiara/online/LocalOperation.java android-app/tests/LocalOperationTest.java android-app/app/src/main/java/br/com/kiara/online/SnapshotRules.java android-app/tests/SnapshotRulesTest.java android-app/app/src/main/java/br/com/kiara/online/NoticeRules.java android-app/tests/NoticeRulesTest.java android-app/app/src/main/java/br/com/kiara/online/AnimalMotion.java android-app/tests/AnimalMotionTest.java android-app/app/src/main/java/br/com/kiara/online/VoiceWav.java android-app/tests/VoiceWavTest.java
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.PresentationRulesTest
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.TransitionRulesTest
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.LocalOperationTest
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.SnapshotRulesTest
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.NoticeRulesTest
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.AnimalMotionTest
+          java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.VoiceWavTest
       - name: Preparar apenas midias sinteticas internas
         run: |
           mkdir -p android-app/app/src/main/assets/kiara
@@ -105,6 +121,16 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging release-internal/app-release-unsigned.apk | tee release-internal/badging.txt
           grep -q "name='br.com.kiara.online' versionCode='5' versionName='1.3-consolidada'" release-internal/badging.txt
           if grep -q 'application-debuggable' release-internal/badging.txt; then exit 1; fi
+          # Check that the same APK still installs on the four supported Android ABIs.
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("release-internal/app-release-unsigned.apk") as z:
+              names=set(z.namelist())
+              for abi in ["arm64-v8a","x86_64","armeabi-v7a","x86"]:
+                  assert f"lib/{abi}/libkiara_voice.so" in names,abi
+              assert "assets/licenses/whisper.cpp.txt" in names
+              assert not any(n.endswith("ggml-small.bin") for n in names), "Model not authorized for redistribution in this build"
+          PY
           (cd release-internal && sha256sum app-release-unsigned.apk > SHA256SUMS.txt)
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android-app/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
@@ -153,7 +179,7 @@ jobs:
             adb install -r contract-apk/app-debug-androidTest.apk
             mkdir -p android-smoke
             adb shell am instrument -w br.com.kiara.online.test/br.com.kiara.online.ContractInstrumentation | tee android-smoke/contracts.txt
-            grep -q 'KIARA_CONTRACTS_PASS 41' android-smoke/contracts.txt
+            grep -q 'KIARA_CONTRACTS_PASS 47' android-smoke/contracts.txt
             python3 android-app/tests/emulator_smoke.py apk/app-debug.apk
       - uses: actions/upload-artifact@v4
         if: always()
