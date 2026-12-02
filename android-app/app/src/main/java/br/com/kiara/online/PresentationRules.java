@@ -41,6 +41,14 @@ final class PresentationRules {
         }
         return choices[(int)Math.floorMod(now/MINUTE,(long)n)];
     }
+    private static final String[] ANIMALS={"Avestruz","Águia","Burro","Borboleta","Cachorro","Cabra","Carneiro","Camelo","Cobra","Coelho","Cavalo","Elefante","Galo","Gato","Jacaré","Leão","Macaco","Porco","Pavão","Peru","Touro","Tigre","Urso","Veado","Vaca"};
+    // Same mapping as desktop core.py animal(); applied only to displayed verified results.
+    static String animalLabel(String number) {
+        if(number==null||!number.matches("[0-9]{3,4}"))return "";
+        int end=Integer.parseInt(number.substring(number.length()-2));
+        int group=end==0?25:(end-1)/4+1;
+        return String.format(Locale.ROOT,"%02d · %s",group,ANIMALS[group-1]);
+    }
     static boolean recentResult(long now,long draw) {
         return draw>=0 && draw<=now && now-draw<=90*MINUTE;
     }
