@@ -2,13 +2,23 @@ name: Kiara Android 1.2 - build e homologação interna
 on:
   pull_request:
     branches: [android/interface-pc]
-    paths: ['android-app/app/**', 'android-app/tests/**', '.github/workflows/android-central-completa-v4.yml']
+    paths: ['android-app/app/**', 'android-app/tests/**', 'android-app/online/**', '.github/workflows/android-central-completa-v4.yml']
 permissions:
   contents: read
 concurrency:
   group: kiara-consolidation-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
+  server-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir projeção existente e contrato opcional, sem rede
+        working-directory: android-app/online
+        run: |
+          python3 -m unittest discover -s tests -p 'test_feed.py' -v
+          python3 -m unittest discover -s tests -p 'test_position_checks.py' -v
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -73,11 +83,11 @@ jobs:
         run: |
           # First attempt retains the pinned toolchain; retry dependency resolution only on a transient missing-artifact failure.
           set -o pipefail
-          if gradle -p android-app --no-daemon :app:assembleRelease :app:assembleDebug :app:lintRelease 2>&1 | tee "$RUNNER_TEMP/kiara-gradle.log"; then
+          if gradle -p android-app --no-daemon :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease 2>&1 | tee "$RUNNER_TEMP/kiara-gradle.log"; then
             exit 0
           fi
           if grep -Eq 'Could not (find|resolve|GET|HEAD|download) |status code (429|50[234])' "$RUNNER_TEMP/kiara-gradle.log"; then
-            gradle -p android-app --no-daemon --refresh-dependencies :app:assembleRelease :app:assembleDebug :app:lintRelease
+            gradle -p android-app --no-daemon --refresh-dependencies :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease
           else
             exit 1
           fi
@@ -100,8 +110,13 @@ jobs:
           name: KIARA_V4_EMULATOR_INTERNAL
           path: android-app/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_V4_CONTRACT_INTERNAL
+          path: android-app/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
   emulator:
-    needs: build
+    needs: [build, server-contract]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -110,6 +125,10 @@ jobs:
         with:
           name: KIARA_V4_EMULATOR_INTERNAL
           path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_V4_CONTRACT_INTERNAL
+          path: contract-apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -122,7 +141,13 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: python3 android-app/tests/emulator_smoke.py apk/app-debug.apk
+          script: |
+            adb install -r apk/app-debug.apk
+            adb install -r contract-apk/app-debug-androidTest.apk
+            mkdir -p android-smoke
+            adb shell am instrument -w br.com.kiara.online.test/br.com.kiara.online.ContractInstrumentation | tee android-smoke/contracts.txt
+            grep -q 'KIARA_CONTRACTS_PASS 21' android-smoke/contracts.txt
+            python3 android-app/tests/emulator_smoke.py apk/app-debug.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
