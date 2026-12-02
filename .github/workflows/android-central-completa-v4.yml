@@ -29,9 +29,10 @@ jobs:
       - name: Verificar regras nativas sem simulador
         run: |
           mkdir -p "$RUNNER_TEMP/kiara-tests"
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/kiara-tests" android-app/app/src/main/java/br/com/kiara/online/PresentationRules.java android-app/app/src/main/java/br/com/kiara/online/TransitionRules.java android-app/tests/PresentationRulesTest.java android-app/tests/TransitionRulesTest.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/kiara-tests" android-app/app/src/main/java/br/com/kiara/online/PresentationRules.java android-app/app/src/main/java/br/com/kiara/online/TransitionRules.java android-app/tests/PresentationRulesTest.java android-app/tests/TransitionRulesTest.java android-app/app/src/main/java/br/com/kiara/online/LocalOperation.java android-app/tests/LocalOperationTest.java
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.PresentationRulesTest
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.TransitionRulesTest
+          java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.LocalOperationTest
       - name: Preparar apenas midias sinteticas internas
         run: |
           mkdir -p android-app/app/src/main/assets/kiara
@@ -67,7 +68,17 @@ jobs:
           cp android-app/app/src/main/assets/kiara/espera.mp4 android-app/app/src/main/assets/kiara/vinhetas/abertura.mp4
           cp android-app/app/src/main/assets/kiara/resultados.mp4 android-app/app/src/main/assets/kiara/vinhetas/encerramento.mp4
       - name: Compilar e validar release
-        run: gradle -p android-app --no-daemon :app:assembleRelease :app:assembleDebug :app:lintRelease
+        run: |
+          # First attempt retains the pinned toolchain; retry dependency resolution only on a transient missing-artifact failure.
+          set -o pipefail
+          if gradle -p android-app --no-daemon :app:assembleRelease :app:assembleDebug :app:lintRelease 2>&1 | tee "$RUNNER_TEMP/kiara-gradle.log"; then
+            exit 0
+          fi
+          if grep -Eq 'Could not (find|resolve|GET|HEAD|download) |status code (429|50[234])' "$RUNNER_TEMP/kiara-gradle.log"; then
+            gradle -p android-app --no-daemon --refresh-dependencies :app:assembleRelease :app:assembleDebug :app:lintRelease
+          else
+            exit 1
+          fi
       - name: Verificar pacote, identidade e versão
         run: |
           mkdir -p release-internal
