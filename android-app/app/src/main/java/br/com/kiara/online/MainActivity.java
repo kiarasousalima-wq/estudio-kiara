@@ -43,6 +43,7 @@ public final class MainActivity extends Activity {
  HistorySnapshot historySnapshot;
  int historyDay=0;
  long displayedSnapshot=-1L;
+ boolean displayedPositionChecks;
  ToneGenerator tone;
  KiaraLocalMedia localMedia;
  boolean musicEnabled=false;
@@ -63,6 +64,7 @@ public final class MainActivity extends Activity {
  final Runnable ticker=new Runnable(){public void run(){if(active){
   if(!internalStaticClock){clock.setText(fortalezaClock());updateClockViews();}
   if(autoPreview&&(selected==0||previewPane!=null)&&(previewChanged()||transitionScene()!=lastTransitionScene))rerenderPreservingScroll();
+  if(displayedPositionChecks&&!positionChecksFresh())rerenderPreservingScroll();
   if(selected==2&&!connected()&&displayedSnapshot>=0&&!SnapshotRules.validAge(System.currentTimeMillis(),displayedSnapshot))rerenderPreservingScroll();
   ui.postDelayed(this,1000);
  }}};
@@ -190,6 +192,8 @@ public final class MainActivity extends Activity {
   for(int g=0;g<3;g++){
    if(result[g]<0||now>=result[g]+90*PresentationRules.MINUTE)result[g]=upcoming[g];
    else if(upcoming[g]>=0&&upcoming[g]-now<=10*PresentationRules.MINUTE&&upcoming[g]>result[g])result[g]=upcoming[g];
+   long checked=timestamp(latestPositionCheck(g));
+   if(checked>=0&&(checked>result[g]||result[g]>now+10*PresentationRules.MINUTE))result[g]=checked;
   }
   return result;
  }
@@ -221,10 +225,30 @@ public final class MainActivity extends Activity {
    TextView checked=v.findViewWithTag(UPDATED_TAG);if(checked!=null)checked.setText(checkedText());
   }
  }
+ boolean positionChecksFresh(){
+  return connected()&&NoticeRules.fresh(System.currentTimeMillis(),PresentationRules.timestamp(state.data.optString("checked_at","")));
+ }
+ JSONObject latestPositionCheck(int game){return connected()?PositionChecks.latest(state.data,gameKeys[game],System.currentTimeMillis()):null;}
+ JSONObject latestDisplay(int game,boolean automatic){
+  JSONObject live=latestFor(list("live"),game),check=latestPositionCheck(game);
+  if(automatic){
+   PresentationRules.Phase phase=previewPhase(game);
+   if(phase==PresentationRules.Phase.WAITING)return null;
+   if(phase!=PresentationRules.Phase.RESULT){
+    long scheduled=previewSchedule()[game];
+    return timestamp(check)>=0&&timestamp(check)>=scheduled?check:null;
+   }
+  }
+  if(check==null)return live;
+  long checked=timestamp(check),published=timestamp(live);
+  if(checked>published)return check;
+  if(checked==published&&!"complete".equals(check.optString("position_state")))return check;
+  return live;
+ }
  String visualSignature(){
   if(!connected())return connection+"|"+detail;
   StringBuilder s=new StringBuilder(connection);
-  for(String key:new String[]{"live","history","agenda","next","feed_status","source_health","archive_status","archive_count","history_scope","agenda_scope"})
+  for(String key:new String[]{"live","history","position_checks","agenda","next","feed_status","source_health","archive_status","archive_count","history_scope","agenda_scope"})
    s.append('|').append(state.data.optString(key,""));
   return s.toString();
  }
@@ -368,14 +392,21 @@ public final class MainActivity extends Activity {
  }
  void prizeTable(LinearLayout l,JSONObject item,int game,boolean compact){
   int count=game==2?5:7;
-  if(item!=null){sub(l,attribution(item));int filled=0;for(int p=0;p<count;p++)if(!prize(item,p,game).isEmpty())filled++;sub(l,filled+" de "+count+" posições disponíveis");}
+  if(item!=null){
+   sub(l,attribution(item));int filled=0;for(int p=0;p<count;p++)if(!prize(item,p,game).isEmpty())filled++;
+   sub(l,filled+" de "+count+" posições disponíveis");
+   if(item.optBoolean("position_check",false)){displayedPositionChecks=true;sub(l,"Conferência individual · campos não confirmados ficam vazios. Não é um anúncio oficial.");}
+  }
   LinearLayout head=new LinearLayout(this);head.setPadding(dp(9),dp(7),dp(9),dp(7));head.setBackground(box(0xfff9dcf3,LINE,8));l.addView(head);
   TextView pos=text("PRÊMIO",10,MUTED,true),val=text(game==2?"BILHETE":"MILHAR / CENTENA",10,MUTED,true);
   head.addView(pos,new LinearLayout.LayoutParams(0,-2,1));head.addView(val,new LinearLayout.LayoutParams(0,-2,2));
   for(int i=0;i<count;i++){
    String number=prize(item,i,game);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
    LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=dp(4);l.addView(row,rp);
-   TextView posText=text((i+1)+"º prêmio",compact?11:14,INK,true);posText.setPadding(dp(8),dp(6),dp(4),dp(6));row.addView(posText,new LinearLayout.LayoutParams(0,-2,1));
+   String posLabel=(i+1)+"º prêmio";
+   JSONArray checks=item==null?null:item.optJSONArray("position_statuses");
+   if(checks!=null){String st=checks.optString(i,"");posLabel+="\n"+("confirmed".equals(st)?"Conferido":"conflict".equals(st)?"Conflito":"withheld".equals(st)?"Bloqueado":"Pendente");}
+   TextView posText=text(posLabel,compact?11:14,INK,true);posText.setPadding(dp(8),dp(6),dp(4),dp(6));row.addView(posText,new LinearLayout.LayoutParams(0,-2,1));
    TextView value=text(number.isEmpty()?"—":number,compact?16:23,number.isEmpty()?MUTED:INK,true);value.setGravity(Gravity.CENTER);value.setMinHeight(dp(compact?28:39));value.setBackground(box(number.isEmpty()?0xfff7e9f4:GOLD,number.isEmpty()?LINE:0xffe8bf14,7));
    value.setContentDescription((i+1)+"º prêmio: "+(number.isEmpty()?"indisponível":number));
    if(game!=2&&!number.isEmpty()){
@@ -402,7 +433,7 @@ public final class MainActivity extends Activity {
   int game=previewGame();lastPreviewGame=game;lastPreviewPhase=phaseKey(game);
   PresentationRules.Phase phase=previewPhase(game);
   LocalOperation.Output output=LocalOperation.output(previewPaused,testMode,connected());
-  JSONObject item=output!=LocalOperation.Output.REAL||(autoPreview&&phase!=PresentationRules.Phase.RESULT)?null:latestFor(list("live"),game);
+  JSONObject item=output!=LocalOperation.Output.REAL?null:latestDisplay(game,autoPreview);
   String waitingHeading=autoPreview&&phase==PresentationRules.Phase.DELAYED?"RESULTADO ATRASADO":autoPreview&&phase==PresentationRules.Phase.PENDING?"RESULTADOS · AGUARDANDO PUBLICAÇÃO":"AGUARDANDO RESULTADOS";
   TextView heading=text(previewPaused?"PRÉVIA PAUSADA":testMode?"MODO TESTE · SEM RESULTADOS REAIS":item==null?waitingHeading:item.optString("label",games[game]),17,Color.WHITE,true);heading.setGravity(Gravity.CENTER);heading.setPadding(0,dp(14),0,dp(10));frame.addView(heading);
   boolean resultWindow=autoPreview&&output==LocalOperation.Output.REAL&&(phase==PresentationRules.Phase.PENDING||phase==PresentationRules.Phase.DELAYED||phase==PresentationRules.Phase.RESULT);
@@ -487,7 +518,7 @@ public final class MainActivity extends Activity {
   filters();
   if(previewPaused){card("PAUSA DE SEGURANÇA","A saída de resultados está bloqueada neste aparelho. O histórico confirmado permanece separado.");return;}
   if(testMode){LinearLayout p=card("MODO TESTE · SEM RESULTADOS REAIS","Estrutura de ensaio isolada. Nenhum resultado recebido será exibido nesta aba.");prizeTable(p,null,modality,false);return;}
-  JSONObject item=latestFor(list("live"),modality);
+  JSONObject item=latestDisplay(modality,false);
   if(item==null)card("Nenhum dado disponível",connected()?"Nenhuma extração de "+games[modality]+" publicada.":detail);
   LinearLayout panel=card(games[modality].toUpperCase(new Locale("pt","BR")),item==null?"Aguardando publicação":item.optString("label","Extração")+"  •  "+item.optString("date",""));
   prizeTable(panel,item,modality,false);
@@ -618,6 +649,7 @@ public final class MainActivity extends Activity {
  }
  void render(){
   if(content==null)return;
+  displayedPositionChecks=false;
   updateTransitions();
   if(previewPane!=null){previewPane.removeAllViews();previewPane.addView(wrappedStage(true));}
   status.setText(connection);status.setTextColor(connected()?0xff127953:INK);
@@ -647,7 +679,7 @@ public final class MainActivity extends Activity {
     audioControls();
     transitionControls();
     presentationControls(card("Controle da prévia",""));
-    card("Captura ao vivo","Consulta de resultados verificados. Reconhecimento de anúncios e controle externo de OBS não estão integrados.");
+    card("Captura ao vivo","Consulta de resultados verificados. A interface aceita conferência por posição quando o servidor autorizado a fornece. Reconhecimento de anúncios e controle externo de OBS ainda não integrados.");
     sourcesPanel();
     recoveryPanel();
     noticePanel();
