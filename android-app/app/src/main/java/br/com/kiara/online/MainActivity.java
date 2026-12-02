@@ -6,6 +6,8 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.*;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.view.*;
 import android.widget.*;
 import java.util.concurrent.*;
@@ -22,12 +24,28 @@ public final class MainActivity extends Activity {
  final String[] games={"Rio","Look","Federal"};
  final String[] gameKeys={"rio","look","federal"};
  int selected=0,epoch=0,modality=0; boolean active=false,busy=false;
+ boolean autoPreview=false,previewPaused=false,soundEnabled=false,baselineReady=false;
+ int soundVolume=45,lastPreviewGame=-1;
+ long lastDue=-1L;
+ SharedPreferences prefs;
+ ToneGenerator tone;
+ final Map<String,String> seenResults=new HashMap<>();
+ final String COUNTDOWN_TAG="kiara_countdown",UPDATED_TAG="kiara_checked_at";
  String connection="Conectando à internet…", detail="Consultando servidor online";
  OnlineClient.State state;
  ConnectivityManager cm; ConnectivityManager.NetworkCallback callback;
- final Runnable poll=new Runnable(){public void run(){if(active){refresh();ui.postDelayed(this,30000);}}};
- final Runnable ticker=new Runnable(){public void run(){if(active){clock.setText(fortalezaClock());ui.postDelayed(this,1000);}}};
+ final Runnable poll=new Runnable(){public void run(){if(active){refresh();ui.postDelayed(this,pollDelay());}}};
+ final Runnable ticker=new Runnable(){public void run(){if(active){
+  clock.setText(fortalezaClock());updateClockViews();
+  if(autoPreview&&(selected==0||previewPane!=null)&&lastPreviewGame!=previewGame())rerenderPreservingScroll();
+  ui.postDelayed(this,1000);
+ }}};
  @Override public void onCreate(Bundle b){super.onCreate(b);
+  prefs=getSharedPreferences("kiara_local",MODE_PRIVATE);
+  autoPreview=prefs.getBoolean("auto_preview",false);
+  previewPaused=prefs.getBoolean("preview_paused",false);
+  soundEnabled=prefs.getBoolean("sound_enabled",false);
+  soundVolume=Math.max(0,Math.min(100,prefs.getInt("sound_volume",45)));
   root=column();root.setBackgroundColor(BG);setContentView(root);
   root.setOnApplyWindowInsetsListener((v,i)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars());v.setPadding(a.left,a.top,a.right,a.bottom);}else{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());}return i;});
   LinearLayout header=column();header.setPadding(dp(18),dp(12),dp(18),dp(8));root.addView(header);
@@ -48,8 +66,8 @@ public final class MainActivity extends Activity {
   render();
  }
  @Override protected void onStart(){super.onStart();active=true;epoch++;cm.registerDefaultNetworkCallback(callback);ui.post(poll);ui.post(ticker);}
- @Override protected void onStop(){active=false;epoch++;ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
- @Override protected void onDestroy(){if(previewDialog!=null)previewDialog.dismiss();worker.shutdownNow();super.onDestroy();}
+ @Override protected void onStop(){active=false;epoch++;baselineReady=false;seenResults.clear();releaseTone();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
+ @Override protected void onDestroy(){releaseTone();if(previewDialog!=null)previewDialog.dismiss();worker.shutdownNow();super.onDestroy();}
  boolean hasInternet(){
   Network n=cm.getActiveNetwork();
   NetworkCapabilities c=n==null?null:cm.getNetworkCapabilities(n);
@@ -57,7 +75,7 @@ public final class MainActivity extends Activity {
  }
  void offline(){
   if(!"Sem internet".equals(connection))epoch++;
-  state=null;connection="Sem internet";detail="Reconexão automática quando a internet voltar.";render();
+  state=null;baselineReady=false;seenResults.clear();releaseTone();connection="Sem internet";detail="Reconexão automática quando a internet voltar.";render();
  }
  void refresh(){
   if(!active)return;
@@ -71,12 +89,124 @@ public final class MainActivity extends Activity {
    final OnlineClient.State received=result;final String error=err;
    ui.post(()->{busy=false;if(!active||token!=epoch){if(active)refresh();return;}
     if(!hasInternet()){offline();return;}
+    String previous=visualSignature();
+    if(error!=null){baselineReady=false;seenResults.clear();releaseTone();}
+    else observeResults(received);
     state=received;
     if(error!=null){connection="Serviço indisponível";detail=error+" • nova tentativa automática";}
     else{connection="Servidor online conectado";detail="Dados recebidos via HTTPS • "+received.data.optString("feed_status","consultando fontes");}
-    render();
+    rememberDue();
+    if(!previous.equals(visualSignature())||(autoPreview&&(selected==0||previewPane!=null)&&lastPreviewGame!=previewGame()))rerenderPreservingScroll();
+    else updateClockViews();
    });
   });
+ }
+ long timestamp(JSONObject item){return item==null?-1L:PresentationRules.timestamp(item.optString("draw_at",""));}
+ long[] timesFor(String key){
+  long[] result={-1L,-1L,-1L};JSONArray arr=list(key);long now=System.currentTimeMillis();
+  if(arr!=null)for(int i=0;i<arr.length();i++){JSONObject item=arr.optJSONObject(i);if(item==null)continue;
+   long t=timestamp(item);if(t<0)continue;
+   for(int g=0;g<3;g++)if(gameKeys[g].equals(item.optString("game"))){
+    if("agenda".equals(key)){if(t>=now&&(result[g]<0||t<result[g]))result[g]=t;}
+    else if(t<=now&&t>result[g]&&!item.optBoolean("archived",false))result[g]=t;
+   }
+  }
+  return result;
+ }
+ long nextTime(){
+  long next=Long.MAX_VALUE;for(long t:timesFor("agenda"))if(t>=0)next=Math.min(next,t);
+  return next==Long.MAX_VALUE?-1L:next;
+ }
+ void rememberDue(){
+  long now=System.currentTimeMillis();JSONArray agenda=list("agenda");
+  if(agenda!=null)for(int i=0;i<agenda.length();i++){long t=timestamp(agenda.optJSONObject(i));
+   if(t>=now-20*PresentationRules.MINUTE&&t<=now+10*PresentationRules.MINUTE&&(lastDue<now-20*PresentationRules.MINUTE||Math.abs(t-now)<Math.abs(lastDue-now)))lastDue=t;
+  }
+ }
+ long pollDelay(){
+  if(!connected())return 30000L;
+  long latest=-1L;for(long t:timesFor("live"))latest=Math.max(latest,t);
+  long next=nextTime(),now=System.currentTimeMillis();
+  if(lastDue>=now-20*PresentationRules.MINUTE&&lastDue<=now+10*PresentationRules.MINUTE)next=lastDue;
+  return PresentationRules.pollDelay(now,next,latest);
+ }
+ int previewGame(){return autoPreview&&connected()?PresentationRules.automaticGame(System.currentTimeMillis(),timesFor("agenda"),timesFor("live"),modality):modality;}
+ String countdownText(){
+  if(!connected())return "Horário indisponível sem conexão";
+  long target=nextTime();
+  return "Próxima extração · "+PresentationRules.countdown(System.currentTimeMillis(),target);
+ }
+ String checkedText(){
+  if(!connected())return "Última consulta · indisponível";
+  long t=PresentationRules.timestamp(state.data.optString("checked_at",""));
+  if(t<0)return "Última consulta · não informada";
+  SimpleDateFormat f=new SimpleDateFormat("dd/MM HH:mm:ss",new Locale("pt","BR"));
+  f.setTimeZone(TimeZone.getTimeZone("America/Fortaleza"));
+  return "Última consulta das fontes · "+f.format(new Date(t));
+ }
+ void addCountdown(LinearLayout l,int color){TextView t=text(countdownText(),14,color,true);t.setTag(COUNTDOWN_TAG);t.setGravity(Gravity.CENTER);t.setPadding(0,dp(7),0,dp(7));l.addView(t);}
+ void addChecked(LinearLayout l){TextView t=text(checkedText(),12,MUTED,false);t.setTag(UPDATED_TAG);t.setPadding(0,dp(6),0,dp(8));l.addView(t);}
+ void updateClockViews(){
+  for(View v:new View[]{root,previewPane})if(v!=null){
+   TextView timer=v.findViewWithTag(COUNTDOWN_TAG);if(timer!=null)timer.setText(countdownText());
+   TextView checked=v.findViewWithTag(UPDATED_TAG);if(checked!=null)checked.setText(checkedText());
+  }
+ }
+ String visualSignature(){
+  if(!connected())return connection+"|"+detail;
+  StringBuilder s=new StringBuilder(connection);
+  for(String key:new String[]{"live","history","agenda","next","feed_status","source_health","archive_status","archive_count","history_scope","agenda_scope"})
+   s.append('|').append(state.data.optString(key,""));
+  return s.toString();
+ }
+ void rerenderPreservingScroll(){int y=scroll.getScrollY();render();scroll.post(()->scroll.scrollTo(0,y));}
+ void observeResults(OnlineClient.State received){
+  Map<String,String> next=new HashMap<>();JSONArray rows=received.data.optJSONArray("live");
+  boolean changed=false;long now=System.currentTimeMillis();
+  if(rows!=null)for(int i=0;i<rows.length();i++){
+   JSONObject item=rows.optJSONObject(i);if(item==null||item.optBoolean("archived",false))continue;
+   long draw=timestamp(item);if(draw<0||draw>now)continue;
+   int game=Arrays.asList(gameKeys).indexOf(item.optString("game",""));if(game<0)continue;
+   String key=gameKeys[game]+"|"+draw;StringBuilder fingerprint=new StringBuilder();
+   int count=0;for(int p=0;p<(game==2?5:7);p++){String value=prize(item,p,game);if(!value.isEmpty())count++;fingerprint.append(value).append('|');}
+   if(count<5)continue;
+   String value=fingerprint.toString();next.put(key,value);
+   if(baselineReady&&PresentationRules.recentResult(now,draw)&&!value.equals(seenResults.get(key)))changed=true;
+  }
+  // First sync/reconnect establishes a baseline; unchanged or archived data never triggers sound.
+  seenResults.putAll(next);if(seenResults.size()>128){seenResults.clear();seenResults.putAll(next);}
+  if(changed&&soundEnabled&&!previewPaused)playTone();
+  baselineReady=true;
+ }
+ void releaseTone(){if(tone!=null){try{tone.release();}catch(RuntimeException ignored){}tone=null;}}
+ void playTone(){
+  if(!active||soundVolume==0)return;
+  releaseTone();try{
+   ToneGenerator local=new ToneGenerator(AudioManager.STREAM_NOTIFICATION,soundVolume);tone=local;
+   local.startTone(ToneGenerator.TONE_PROP_ACK,220);
+   ui.postDelayed(()->{if(tone==local)releaseTone();},350);
+  }catch(RuntimeException ignored){releaseTone();}
+ }
+ void toggleAuto(){autoPreview=!autoPreview;prefs.edit().putBoolean("auto_preview",autoPreview).apply();render();}
+ void togglePause(){previewPaused=!previewPaused;if(previewPaused)releaseTone();prefs.edit().putBoolean("preview_paused",previewPaused).apply();render();}
+ void presentationControls(LinearLayout l){
+  sub(l,autoPreview?"Prévia automática: próxima modalidade em até 10 min; alternância por minuto entre resultados disponíveis.":"Prévia manual: acompanha a modalidade escolhida nas abas.");
+  action(l,autoPreview?"Modo automático · ativado":"Modo automático · desativado",this::toggleAuto);
+  action(l,previewPaused?"Retomar prévia":"Pausar prévia",this::togglePause);
+  sub(l,"A pausa é apenas neste aparelho; não controla o OBS nem uma transmissão externa.");
+ }
+ void audioControls(){
+  LinearLayout l=card("Aviso sonoro","Som opcional somente para resultados verificados recebidos durante uso do aplicativo. Sem alertas para o histórico ou na primeira conexão.");
+  Switch sw=new Switch(this);sw.setText("Som de atualização");sw.setTextColor(INK);sw.setChecked(soundEnabled);l.addView(sw);
+  sw.setOnCheckedChangeListener((button,enabled)->{soundEnabled=enabled;prefs.edit().putBoolean("sound_enabled",enabled).apply();if(!enabled)releaseTone();});
+  TextView volume=text("Volume: "+soundVolume+"%",13,INK,false);l.addView(volume);
+  SeekBar bar=new SeekBar(this);bar.setMax(100);bar.setProgress(soundVolume);l.addView(bar);
+  bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+   public void onProgressChanged(SeekBar seek,int progress,boolean fromUser){soundVolume=progress;volume.setText("Volume: "+progress+"%");}
+   public void onStartTrackingTouch(SeekBar seek){}
+   public void onStopTrackingTouch(SeekBar seek){prefs.edit().putInt("sound_volume",soundVolume).apply();}
+  });
+  action(l,"Testar som",this::playTone);
  }
  String fortalezaClock(){SimpleDateFormat f=new SimpleDateFormat("dd/MM  •  HH:mm:ss",new Locale("pt","BR"));f.setTimeZone(TimeZone.getTimeZone("America/Fortaleza"));return f.format(new Date());}
  int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
@@ -136,9 +266,11 @@ public final class MainActivity extends Activity {
   TextView brand=text("PALPITES HOJE DA",11,Color.WHITE,true);brand.setGravity(Gravity.CENTER);frame.addView(brand);
   TextView name=text("✦  KIARA  ✦",30,GOLD,true);name.setGravity(Gravity.CENTER);frame.addView(name);
   TextView band=text("RESULTADOS DAS LOTERIAS",12,INK,true);band.setGravity(Gravity.CENTER);band.setPadding(dp(6),dp(8),dp(6),dp(8));band.setBackground(box(GOLD,GOLD,7));frame.addView(band);
-  JSONObject item=latestFor(list("live"),modality);
-  TextView heading=text(item==null?"AGUARDANDO RESULTADOS":item.optString("label",games[modality]),17,Color.WHITE,true);heading.setGravity(Gravity.CENTER);heading.setPadding(0,dp(14),0,dp(10));frame.addView(heading);
-  TextView source=text(item==null?(connected()?"Nenhuma extração publicada":"Conexão indisponível"):games[modality]+" • "+item.optString("date",""),12,0xfff3cbe5,false);source.setGravity(Gravity.CENTER);frame.addView(source);
+  int game=previewGame();lastPreviewGame=game;
+  JSONObject item=previewPaused?null:latestFor(list("live"),game);
+  TextView heading=text(previewPaused?"PRÉVIA PAUSADA":item==null?"AGUARDANDO RESULTADOS":item.optString("label",games[game]),17,Color.WHITE,true);heading.setGravity(Gravity.CENTER);heading.setPadding(0,dp(14),0,dp(10));frame.addView(heading);
+  TextView source=text(previewPaused?"Pausa local de segurança":item==null?(connected()?games[game]+" • Nenhuma extração verificada":"Conexão indisponível"):games[game]+" • "+item.optString("date","")+" • Resultado recebido",12,0xfff3cbe5,false);source.setGravity(Gravity.CENTER);frame.addView(source);
+  addCountdown(frame,GOLD);
   LinearLayout scene=new LinearLayout(this);scene.setGravity(Gravity.CENTER_VERTICAL);
   LinearLayout.LayoutParams sceneParams=new LinearLayout.LayoutParams(-1,-2);sceneParams.topMargin=dp(8);frame.addView(scene,sceneParams);
   KiaraVideo avatar=new KiaraVideo(this,item!=null);
@@ -146,8 +278,8 @@ public final class MainActivity extends Activity {
   avatarParams.rightMargin=dp(8);scene.addView(avatar,avatarParams);
   LinearLayout table=column();table.setPadding(dp(5),dp(5),dp(5),dp(5));table.setBackground(box(PANEL,LINE,8));
   scene.addView(table,new LinearLayout.LayoutParams(0,-2,2));
-  if(item!=null)prizeTable(table,item,modality,true);
-  else {TextView waiting=text("Aguardando publicação",15,INK,true);waiting.setGravity(Gravity.CENTER);table.addView(waiting);sub(table,"Os resultados confirmados aparecerão aqui.");}
+  if(item!=null)prizeTable(table,item,game,true);
+  else {TextView waiting=text(previewPaused?"Prévia pausada":"Aguardando publicação",15,INK,true);waiting.setGravity(Gravity.CENTER);table.addView(waiting);sub(table,previewPaused?"Use Retomar prévia na Central.":"Os resultados confirmados aparecerão aqui.");}
   TextView footer=text(connected()?"●  CONSULTA ONLINE":"○  AGUARDANDO CONEXÃO",11,GOLD,true);footer.setGravity(Gravity.CENTER);footer.setPadding(0,dp(14),0,0);frame.addView(footer);
   return frame;
  }
@@ -175,12 +307,15 @@ public final class MainActivity extends Activity {
  void sourcesPanel(){
   if(!connected()){card("Fontes",detail);return;}
   LinearLayout p=card("Fontes e histórico",state.data.optString("feed_status","Sem informação de coleta"));
+  addChecked(p);
+  sub(p,"Banco de histórico · "+state.data.optString("archive_status","não informado"));
+  if(state.data.has("archive_count"))sub(p,"Registros verificados no arquivo · "+state.data.optInt("archive_count",0));
   sub(p,state.data.optString("history_scope","Histórico conforme dados recebidos"));
   JSONObject h=state.data.optJSONObject("source_health");if(h!=null){Iterator<String> keys=h.keys();while(keys.hasNext()){JSONObject v=h.optJSONObject(keys.next());if(v!=null)sub(p,v.optString("name")+" / "+v.optString("game")+" • "+v.optString("status"));}}
  }
  void schedule(){
   JSONArray a=list("agenda");
-  card("Próxima extração",next());
+  addCountdown(card("Próxima extração",next()),PINK);
   if(connected())card("Horários de referência",state.data.optString("agenda_scope","Horários informados pelo servidor"));
   if(a==null||a.length()==0){card("Nenhum dado disponível",connected()?"Nenhum horário publicado pelo servidor.":detail);return;}
   for(int i=0;i<Math.min(a.length(),100);i++){JSONObject e=a.optJSONObject(i);if(e!=null)card(e.optString("label","Extração"),e.optString("date",""));}
@@ -198,19 +333,22 @@ public final class MainActivity extends Activity {
     LinearLayout preview=card("Prévia da transmissão","");preview.addView(stage());
     sub(preview,"Personagem Kiara • vídeo original incorporado");
     action(preview,"Abrir prévia em tela cheia",this::fullPreview);
+    presentationControls(card("Controle da prévia",""));
     LinearLayout nextCard=card("Próxima extração",next());action(nextCard,"Ver agenda",()->openTab(3));
     LinearLayout results=card("Últimos resultados",connected()?"Consulta online por modalidade":detail);
     action(results,"Abrir resultados",()->openTab(1));
     LinearLayout hist=card("Histórico de extrações","Consulte resultados publicados.");action(hist,"Abrir histórico",()->openTab(2));
-    card("Conexão",detail);break;
+    addChecked(card("Conexão",detail));break;
    case 1:title("RESULTADOS DAS LOTERIAS","Ao vivo");liveResults();break;
    case 2:title("FONTES E HISTÓRICO","Histórico");history();break;
    case 3:title("HORÁRIOS E EXTRAÇÕES","Agenda");schedule();break;
    default:title("CENTRAL KIARA","Mais");
     card("Sistema","Android independente • HTTPS • sem configuração de IP");
     action(card("Conexão",detail),"Atualizar agora",()->refresh());
-    card("Visual e áudio","Identidade do painel PC. Vídeos da personagem incorporados ao aplicativo; reprodução silenciosa e automática.");
-    card("Captura ao vivo","Não integrada nesta etapa.");
+    card("Visual","Identidade do painel PC. Vídeos originais incorporados; reprodução silenciosa e automática.");
+    audioControls();
+    presentationControls(card("Controle da prévia",""));
+    card("Captura ao vivo","Consulta de resultados verificados. Reconhecimento de anúncios e controle externo de OBS não estão integrados.");
     sourcesPanel();
     break;
   }
