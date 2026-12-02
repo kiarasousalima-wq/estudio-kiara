@@ -1,0 +1,15 @@
+name: Kiara - verificar HTTPS em produção sem build Android
+on:
+  pull_request:
+    branches: [android/interface-pc]
+    paths: ['.github/workflows/verify-live-https.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reutilizar verificação HTTPS existente
+        run: python3 android-app/online/check_https.py
