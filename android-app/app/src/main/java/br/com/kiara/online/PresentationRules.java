@@ -78,6 +78,26 @@ final class PresentationRules {
         for(int i=0;i<3;i++)if(scheduled[i]>=now && scheduled[i]<earliest){earliest=scheduled[i];fallback=i;}
         return fallback;
     }
+    // Editorial disclosure windows, separate from the server's actual draw calendar.
+    // Preserve the existing 10 min preview and 90 min delayed-event limit.
+    static boolean federalEditorialWindow(long now) {
+        java.time.ZonedDateTime local=java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of("America/Fortaleza"));
+        int due;
+        switch(local.getDayOfWeek()){
+            case WEDNESDAY: due=20*60; break;
+            case SUNDAY: due=11*60; break;
+            default: return false;
+        }
+        int minute=local.getHour()*60+local.getMinute();
+        return minute>=due-10 && minute<due+90;
+    }
+    static int editorialGame(long now,long[] scheduled,long[] verified,long[] received,int fallback) {
+        int safeFallback=fallback==2?0:fallback;
+        if(federalEditorialWindow(now))return scheduledGame(now,scheduled,verified,received,safeFallback);
+        long[] s=scheduled.clone(),v=verified.clone(),r=received.clone();
+        s[2]=v[2]=r[2]=-1L;
+        return scheduledGame(now,s,v,r,safeFallback);
+    }
     static boolean recentResult(long now,long draw) {
         return draw>=0 && draw<=now && now-draw<=90*MINUTE;
     }

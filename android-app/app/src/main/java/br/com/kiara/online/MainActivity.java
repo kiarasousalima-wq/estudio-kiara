@@ -200,10 +200,16 @@ public final class MainActivity extends Activity {
   }
   return result;
  }
- int previewGame(){return autoPreview&&connected()?PresentationRules.scheduledGame(System.currentTimeMillis(),previewSchedule(),timesFor("live"),receivedAt,modality):modality;}
+ int previewGame(){
+  if(!autoPreview)return modality;
+  if(!connected())return modality==2?0:modality;
+  return PresentationRules.editorialGame(System.currentTimeMillis(),previewSchedule(),timesFor("live"),receivedAt,modality);
+ }
  PresentationRules.Phase previewPhase(int game){
   if(!connected()||previewPaused)return PresentationRules.Phase.WAITING;
-  return PresentationRules.phase(System.currentTimeMillis(),previewSchedule()[game],timesFor("live")[game],receivedAt[game]);
+  long now=System.currentTimeMillis();
+  if(autoPreview&&game==2&&!PresentationRules.federalEditorialWindow(now))return PresentationRules.Phase.WAITING;
+  return PresentationRules.phase(now,previewSchedule()[game],timesFor("live")[game],receivedAt[game]);
  }
  String phaseKey(int game){return autoPreview?previewPhase(game).name():"MANUAL";}
  boolean previewChanged(){int g=previewGame();return lastPreviewGame!=g||!phaseKey(g).equals(lastPreviewPhase);}

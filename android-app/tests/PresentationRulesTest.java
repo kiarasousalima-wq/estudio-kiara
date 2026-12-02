@@ -54,6 +54,21 @@ public final class PresentationRulesTest {
         int c=PresentationRules.scheduledGame(n,new long[]{n+2*m,n+2*m,-1},new long[]{-1,-1,-1},new long[]{-1,-1,-1},2);
         int d=PresentationRules.scheduledGame(n+m,new long[]{n+2*m,n+2*m,-1},new long[]{-1,-1,-1},new long[]{-1,-1,-1},2);
         eq(c!=d,true,"active modalities alternate by minute");
+        long wed=PresentationRules.timestamp("2026-12-02T20:00:00-03:00"),sun=PresentationRules.timestamp("2026-12-06T11:00:00-03:00");
+        eq(PresentationRules.federalEditorialWindow(wed-11*m),false,"Wednesday outside advance");
+        eq(PresentationRules.federalEditorialWindow(wed-10*m),true,"Wednesday advance");
+        eq(PresentationRules.federalEditorialWindow(wed+89*m),true,"Wednesday inside window");
+        eq(PresentationRules.federalEditorialWindow(wed+90*m),false,"Wednesday expiry");
+        eq(PresentationRules.federalEditorialWindow(sun-10*m),true,"Sunday advance");
+        eq(PresentationRules.federalEditorialWindow(sun+90*m),false,"Sunday expiry");
+        eq(PresentationRules.federalEditorialWindow(wed+24*60*m),false,"Thursday no editorial window");
+        eq(PresentationRules.federalEditorialWindow(PresentationRules.timestamp("2026-12-02T23:00:00Z")),true,"editorial timezone independent of device");
+        long[] s={-1,-1,n+2*m},v={-1,-1,-1},r={-1,-1,-1};
+        eq(PresentationRules.editorialGame(n,s,v,r,2),0,"Federal cannot be automatic fallback outside window");
+        eq(s[2],n+2*m,"server schedule unchanged");
+        eq(PresentationRules.editorialGame(wed,new long[]{-1,-1,wed},v,r,0),2,"Federal actual event allowed in window");
+        eq(PresentationRules.editorialGame(wed,new long[]{-1,-1,-1},v,r,2),0,"no invented Federal event");
+        eq(PresentationRules.editorialGame(n,new long[]{-1,n+2*m,n+2*m},v,r,2),1,"Rio Look automatic focus preserved");
         java.util.Set<String> files=new java.util.HashSet<>();
         for(int i=0;i<100;i++){
             String value=String.format(java.util.Locale.ROOT,"%04d",i);
