@@ -35,6 +35,13 @@ public final class SnapshotRulesTest {
         eq(SnapshotRules.validPrize("rio",7,"0000"),false,"no eighth position");
         eq(SnapshotRules.validPrize("rio",0,null),false,"no null");
         eq(SnapshotRules.validPrize("rio",0,"12 3"),false,"no implicit correction");
+        eq(SnapshotRules.validPublishedCount("rio",5),true,"preserve verified five-position prefix");
+        eq(SnapshotRules.validPublishedCount("look",6),true,"preserve verified six-position prefix");
+        eq(SnapshotRules.validPublishedCount("rio",7),true,"preserve all seven");
+        eq(SnapshotRules.validPublishedCount("rio",4),false,"unpublished observations not archived");
+        eq(SnapshotRules.validPublishedCount("look",8),false,"out of range");
+        eq(SnapshotRules.validPublishedCount("federal",5),true,"federal five");
+        eq(SnapshotRules.validPublishedCount("federal",6),false,"federal rejects extra position");
         System.out.println("TOTAL "+checks+" SNAPSHOT PASS");
     }
 }
