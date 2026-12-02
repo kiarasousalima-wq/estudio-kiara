@@ -109,6 +109,19 @@ try:
             scroll_to_text("Música de fundo");scroll_to_text("Música local")
             tap_text("Música local");await_audio("music_started");mark("music_playback")
             tap_text("Música local");await_audio("music_stopped");mark("music_stopped")
+            scroll_to_text("Vinhetas recuperadas")
+            for label in ["Ver abertura de ensaio","Ver encerramento de ensaio"]:
+                adb("logcat","-c")
+                tap_text(label)
+                await_text("Vinheta de ensaio",30)
+                end=time.monotonic()+20
+                while time.monotonic()<end:
+                    logs=adb("logcat","-d","-s","KIARA_TRANSITION:I","*:S").decode(errors="replace")
+                    if "clip_started" in logs and "clip_finished" in logs:break
+                    time.sleep(.5)
+                else:raise AssertionError("Transition playback did not start and finish: "+label)
+                tap_text("Fechar vinheta")
+                mark("clip_"+("opening" if "abertura" in label else "closing"))
             scroll_to_text("Fontes e histórico");scroll_to_text("Banco de histórico");mark("health_dashboard")
             scroll_top()
         screenshot(name);mark("nav_"+name)
