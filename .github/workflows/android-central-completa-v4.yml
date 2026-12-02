@@ -35,6 +35,28 @@ jobs:
           cd android-app/app/src/main/assets/kiara
           echo "67a607dca93a93e50897d7088626396c17aedab280e213085e74645b26596088  espera.mp4" | sha256sum -c -
           echo "f43e5c209f33915f2a10443825a4ccef79e9b31b0de47df8c6eacef5c5413ceb  resultados.mp4" | sha256sum -c -
+      - name: Gerar fixtures de arte e áudio exclusivamente para ensaio
+        run: |
+          python3 - <<'PY'
+          import pathlib,struct,zlib,wave,math
+          base=pathlib.Path("android-app/app/src/main/assets/kiara")
+          art=base/"animals"; audio=base/"audio"
+          art.mkdir(exist_ok=True); audio.mkdir(exist_ok=True)
+          names="avestruz aguia burro borboleta cachorro cabra carneiro camelo cobra coelho cavalo elefante galo gato jacare leao macaco porco pavao peru touro tigre urso veado vaca".split()
+          def chunk(kind, data):
+              return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+          for i,name in enumerate(names):
+              color=bytes(((40+i*7)%256,100,180))
+              data=b"".join(b"\x00"+color*256 for _ in range(256))
+              png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",256,256,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(data))+chunk(b"IEND",b"")
+              (art/(name+".png")).write_bytes(png)
+          for name,duration in [("ambiente",2),("bingo",.2)]:
+              with wave.open(str(audio/(name+".wav")),"wb") as w:
+                  w.setparams((1,2,22050,0,"NONE","not compressed"))
+                  w.writeframes(b"".join(struct.pack("<h",int(300*math.sin(2*math.pi*440*n/22050))) for n in range(int(22050*duration))))
+          assert len(list(art.glob("*.png")))==25
+          print("27 synthetic media fixtures, internal only")
+          PY
       - name: Compilar e validar release
         run: gradle -p android-app --no-daemon :app:assembleRelease :app:assembleDebug :app:lintRelease
       - name: Verificar pacote, identidade e versão
