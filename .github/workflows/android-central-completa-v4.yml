@@ -147,7 +147,7 @@ jobs:
             adb install -r contract-apk/app-debug-androidTest.apk
             mkdir -p android-smoke
             adb shell am instrument -w br.com.kiara.online.test/br.com.kiara.online.ContractInstrumentation | tee android-smoke/contracts.txt
-            grep -q 'KIARA_CONTRACTS_PASS 35' android-smoke/contracts.txt
+            grep -q 'KIARA_CONTRACTS_PASS 41' android-smoke/contracts.txt
             python3 android-app/tests/emulator_smoke.py apk/app-debug.apk
       - uses: actions/upload-artifact@v4
         if: always()
