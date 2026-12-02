@@ -8,6 +8,15 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.*;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
+import android.media.MediaPlayer;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.content.res.AssetFileDescriptor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.LruCache;
+import android.util.Log;
+import java.io.InputStream;
 import android.view.*;
 import android.widget.*;
 import java.util.concurrent.*;
@@ -32,6 +41,9 @@ public final class MainActivity extends Activity {
  boolean internalStaticClock=false;
  SharedPreferences prefs;
  ToneGenerator tone;
+ KiaraLocalMedia localMedia;
+ boolean musicEnabled=false;
+ int musicVolume=25;
  final Map<String,String> seenResults=new HashMap<>();
  final String COUNTDOWN_TAG="kiara_countdown",UPDATED_TAG="kiara_checked_at";
  String connection="Conectando à internet…", detail="Consultando servidor online";
@@ -52,6 +64,9 @@ public final class MainActivity extends Activity {
   previewPaused=prefs.getBoolean("preview_paused",false);
   soundEnabled=prefs.getBoolean("sound_enabled",false);
   soundVolume=Math.max(0,Math.min(100,prefs.getInt("sound_volume",45)));
+  musicEnabled=prefs.getBoolean("music_enabled",false);
+  musicVolume=Math.max(0,Math.min(100,prefs.getInt("music_volume",25)));
+  localMedia=new KiaraLocalMedia(this);
   root=column();root.setBackgroundColor(BG);setContentView(root);
   root.setOnApplyWindowInsetsListener((v,i)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars());v.setPadding(a.left,a.top,a.right,a.bottom);}else{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());}return i;});
   LinearLayout header=column();header.setPadding(dp(18),dp(12),dp(18),dp(8));root.addView(header);
@@ -71,9 +86,9 @@ public final class MainActivity extends Activity {
   };
   clock.setText(fortalezaClock());render();
  }
- @Override protected void onStart(){super.onStart();active=true;epoch++;cm.registerDefaultNetworkCallback(callback);ui.post(poll);ui.post(ticker);}
- @Override protected void onStop(){active=false;epoch++;baselineReady=false;seenResults.clear();releaseTone();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
- @Override protected void onDestroy(){releaseTone();if(previewDialog!=null)previewDialog.dismiss();worker.shutdownNow();super.onDestroy();}
+ @Override protected void onStart(){super.onStart();active=true;epoch++;cm.registerDefaultNetworkCallback(callback);ui.post(poll);ui.post(ticker);syncMusic();}
+ @Override protected void onStop(){active=false;epoch++;baselineReady=false;seenResults.clear();stopLocalAudio();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
+ @Override protected void onDestroy(){stopLocalAudio();if(previewDialog!=null)previewDialog.dismiss();worker.shutdownNow();super.onDestroy();}
  boolean hasInternet(){
   Network n=cm.getActiveNetwork();
   NetworkCapabilities c=n==null?null:cm.getNetworkCapabilities(n);
@@ -81,7 +96,7 @@ public final class MainActivity extends Activity {
  }
  void offline(){
   if(!"Sem internet".equals(connection))epoch++;
-  state=null;baselineReady=false;seenResults.clear();releaseTone();connection="Sem internet";detail="Reconexão automática quando a internet voltar.";render();
+  state=null;baselineReady=false;seenResults.clear();stopLocalAudio();connection="Sem internet";detail="Reconexão automática quando a internet voltar.";render();
  }
  void refresh(){
   if(!active)return;
@@ -95,12 +110,13 @@ public final class MainActivity extends Activity {
    final OnlineClient.State received=result;final String error=err;
    ui.post(()->{busy=false;if(!active||token!=epoch){if(active)refresh();return;}
     if(!hasInternet()){offline();return;}
-    String previous=visualSignature();
-    if(error!=null){baselineReady=false;seenResults.clear();releaseTone();}
+    String previous=visualSignature();boolean wasConnected=connected();
+    if(error!=null){baselineReady=false;seenResults.clear();stopLocalAudio();}
     else {observePresentation(received);observeResults(received);}
     state=received;
     if(error!=null){connection="Serviço indisponível";detail=error+" • nova tentativa automática";}
     else{connection="Servidor online conectado";detail="Dados recebidos via HTTPS • "+received.data.optString("feed_status","consultando fontes");}
+    if(!wasConnected&&connected())syncMusic();
     rememberDue();
     if(!previous.equals(visualSignature())||(autoPreview&&(selected==0||previewPane!=null)&&previewChanged()))rerenderPreservingScroll();
     else if(!internalStaticClock)updateClockViews();
@@ -217,17 +233,25 @@ public final class MainActivity extends Activity {
   if(changed&&soundEnabled&&!previewPaused)playTone();
   baselineReady=true;
  }
- void releaseTone(){if(tone!=null){try{tone.release();}catch(RuntimeException ignored){}tone=null;}}
+ void releaseTone(){if(tone!=null){try{tone.release();}catch(RuntimeException ignored){}tone=null;}if(localMedia!=null)localMedia.stopEffect();}
+ void stopLocalAudio(){releaseTone();if(localMedia!=null)localMedia.stopAll();}
+ void syncMusic(){
+  if(localMedia==null)return;
+  if(active&&musicEnabled&&!previewPaused&&connected()&&hasInternet())localMedia.playMusic(musicVolume);
+  else localMedia.stopMusic();
+ }
  void playTone(){
-  if(!active||soundVolume==0)return;
-  releaseTone();try{
+  if(!active||previewPaused||soundVolume==0)return;
+  releaseTone();
+  if(localMedia!=null&&localMedia.playEffect(soundVolume))return;
+  try{
    ToneGenerator local=new ToneGenerator(AudioManager.STREAM_NOTIFICATION,soundVolume);tone=local;
    local.startTone(ToneGenerator.TONE_PROP_ACK,220);
    ui.postDelayed(()->{if(tone==local)releaseTone();},350);
   }catch(RuntimeException ignored){releaseTone();}
  }
  void toggleAuto(){autoPreview=!autoPreview;prefs.edit().putBoolean("auto_preview",autoPreview).apply();render();}
- void togglePause(){previewPaused=!previewPaused;if(previewPaused)releaseTone();prefs.edit().putBoolean("preview_paused",previewPaused).apply();render();}
+ void togglePause(){previewPaused=!previewPaused;if(previewPaused)stopLocalAudio();else syncMusic();prefs.edit().putBoolean("preview_paused",previewPaused).apply();render();}
  void presentationControls(LinearLayout l){
   sub(l,autoPreview?"Prévia automática: entra na janela 10 min antes do horário de referência, exibe resultado por até 20 min após a observação válida e volta à espera. Alterna modalidades ativas por minuto.":"Prévia manual: acompanha a modalidade escolhida nas abas.");
   action(l,autoPreview?"Modo automático · ativado":"Modo automático · desativado",this::toggleAuto);
@@ -246,6 +270,21 @@ public final class MainActivity extends Activity {
    public void onStopTrackingTouch(SeekBar seek){prefs.edit().putInt("sound_volume",soundVolume).apply();}
   });
   action(l,"Testar som",this::playTone);
+  musicControls();
+ }
+ void musicControls(){
+  boolean available=localMedia!=null&&localMedia.musicAvailable;
+  LinearLayout l=card("Música de fundo",available?"Faixa instrumental local recuperada da versão PC. Reprodução opcional em primeiro plano; não é áudio do OBS.":"Faixa original indisponível nesta compilação.");
+  Switch sw=new Switch(this);sw.setText("Música local");sw.setTextColor(INK);sw.setChecked(musicEnabled&&available);sw.setEnabled(available);l.addView(sw);
+  sw.setOnCheckedChangeListener((button,enabled)->{musicEnabled=enabled;prefs.edit().putBoolean("music_enabled",enabled).apply();syncMusic();});
+  TextView volume=text("Volume da música: "+musicVolume+"%",13,INK,false);l.addView(volume);
+  SeekBar bar=new SeekBar(this);bar.setMax(100);bar.setProgress(musicVolume);bar.setEnabled(available);l.addView(bar);
+  bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+   public void onProgressChanged(SeekBar seek,int progress,boolean fromUser){musicVolume=progress;volume.setText("Volume da música: "+progress+"%");if(localMedia!=null)localMedia.setMusicVolume(progress);}
+   public void onStartTrackingTouch(SeekBar seek){}
+   public void onStopTrackingTouch(SeekBar seek){prefs.edit().putInt("music_volume",musicVolume).apply();}
+  });
+  sub(l,"Desativada por padrão. Pausa local, perda de conexão ou de foco sonoro interrompem a reprodução.");
  }
  String fortalezaClock(){SimpleDateFormat f=new SimpleDateFormat("dd/MM  •  HH:mm:ss",new Locale("pt","BR"));f.setTimeZone(TimeZone.getTimeZone("America/Fortaleza"));return f.format(new Date());}
  int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
@@ -302,7 +341,14 @@ public final class MainActivity extends Activity {
     LinearLayout cell=column();cell.setBackground(box(GOLD,0xffe8bf14,7));
     value.setBackgroundColor(Color.TRANSPARENT);cell.addView(value,new LinearLayout.LayoutParams(-1,-2));
     TextView animal=text(PresentationRules.animalLabel(number),compact?10:14,INK,true);animal.setGravity(Gravity.CENTER);
-    animal.setPadding(dp(2),0,dp(2),dp(5));cell.addView(animal);
+    animal.setPadding(dp(2),0,dp(2),dp(5));
+    Bitmap art=localMedia==null?null:localMedia.animalArt(number);
+    if(art!=null){
+     LinearLayout artRow=new LinearLayout(this);artRow.setGravity(Gravity.CENTER);artRow.setPadding(dp(2),0,dp(2),dp(4));
+     ImageView icon=new ImageView(this);icon.setImageBitmap(art);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+     int size=dp(compact?26:42);artRow.addView(icon,new LinearLayout.LayoutParams(size,size));
+     LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-2,-2);ap.leftMargin=dp(3);artRow.addView(animal,ap);cell.addView(artRow);
+    }else cell.addView(animal);
     row.addView(cell,new LinearLayout.LayoutParams(0,-2,2));
    }else row.addView(value,new LinearLayout.LayoutParams(0,-2,2));
   }
@@ -422,4 +468,81 @@ public final class MainActivity extends Activity {
     break;
   }
  }
+}
+
+
+/** Original assets are assembled privately; missing media never creates a fake result. */
+final class KiaraLocalMedia {
+ private static final String MUSIC="kiara/audio/ambiente.wav",EFFECT="kiara/audio/bingo.wav";
+ private final Context context;
+ private final AudioManager manager;
+ private final AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+ private final LruCache<String,Bitmap> artwork=new LruCache<String,Bitmap>(2*1024*1024){
+  @Override protected int sizeOf(String key,Bitmap value){return value.getByteCount();}
+ };
+ private final Set<String> missing=new HashSet<>();
+ final boolean musicAvailable,effectAvailable;
+ private AudioFocusRequest focus;
+ private MediaPlayer music,effect;
+ private boolean musicReady;
+ private int volume=25;
+ KiaraLocalMedia(Context context){
+  this.context=context;manager=(AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
+  musicAvailable=exists(MUSIC);effectAvailable=exists(EFFECT);
+ }
+ private boolean exists(String name){try(AssetFileDescriptor fd=context.getAssets().openFd(name)){return fd.getLength()>0;}catch(Exception e){return false;}}
+ Bitmap animalArt(String number){
+  String path=PresentationRules.animalAsset(number);if(path.isEmpty()||missing.contains(path))return null;
+  Bitmap b=artwork.get(path);if(b!=null)return b;
+  try(InputStream in=context.getAssets().open(path)){
+   BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=2;
+   b=BitmapFactory.decodeStream(in,null,opts);
+   if(b!=null){artwork.put(path,b);return b;}
+  }catch(Exception ignored){}
+  missing.add(path);return null;
+ }
+ private boolean acquire(boolean loop){
+  if(focus!=null)return true;
+  AudioFocusRequest candidate=new AudioFocusRequest.Builder(loop?AudioManager.AUDIOFOCUS_GAIN:AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+   .setAudioAttributes(attrs).setOnAudioFocusChangeListener(change->{if(change<0)stopAll();}).build();
+  try{if(manager.requestAudioFocus(candidate)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return false;focus=candidate;return true;}
+  catch(RuntimeException e){return false;}
+ }
+ private void abandonIfIdle(){
+  if(music==null&&effect==null&&focus!=null){AudioFocusRequest old=focus;focus=null;try{manager.abandonAudioFocusRequest(old);}catch(RuntimeException ignored){}}
+ }
+ private static void dispose(MediaPlayer p){if(p!=null)try{p.release();}catch(RuntimeException ignored){}}
+ private MediaPlayer player(String path)throws Exception{
+  MediaPlayer p=new MediaPlayer();
+  try(AssetFileDescriptor fd=context.getAssets().openFd(path)){
+   p.setAudioAttributes(attrs);p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());return p;
+  }catch(Exception e){dispose(p);throw e;}
+ }
+ void setMusicVolume(int value){
+  volume=Math.max(0,Math.min(100,value));if(musicReady&&music!=null)try{music.setVolume(volume/100f,volume/100f);}catch(RuntimeException e){stopMusic();}
+ }
+ void playMusic(int value){
+  setMusicVolume(value);if(!musicAvailable||music!=null)return;
+  // An explicit music start takes precedence over a transient local test sound.
+  stopEffect();if(!acquire(true))return;
+  try{
+   MediaPlayer p=player(MUSIC);music=p;musicReady=false;
+   p.setOnPreparedListener(m->{if(music!=m)return;try{musicReady=true;m.setLooping(true);m.setVolume(volume/100f,volume/100f);m.start();Log.i("KIARA_AUDIO","music_started");}catch(RuntimeException e){stopMusic();}});
+   p.setOnErrorListener((m,w,x)->{if(music==m)stopMusic();return true;});p.prepareAsync();
+  }catch(Exception e){stopMusic();}
+ }
+ boolean playEffect(int value){
+  if(!effectAvailable)return false;
+  stopEffect();if(!acquire(music!=null))return true;
+  try{
+   MediaPlayer p=player(EFFECT);effect=p;float gain=Math.max(0,Math.min(100,value))/100f;
+   p.setOnPreparedListener(m->{if(effect!=m)return;try{m.setVolume(gain,gain);m.start();Log.i("KIARA_AUDIO","effect_started");}catch(RuntimeException e){stopEffect();}});
+   p.setOnCompletionListener(m->{if(effect==m)stopEffect();});
+   p.setOnErrorListener((m,w,x)->{if(effect==m)stopEffect();return true;});p.prepareAsync();
+  }catch(Exception e){stopEffect();}
+  return true;
+ }
+ void stopMusic(){MediaPlayer p=music;music=null;musicReady=false;dispose(p);abandonIfIdle();}
+ void stopEffect(){MediaPlayer p=effect;effect=null;dispose(p);abandonIfIdle();}
+ void stopAll(){stopMusic();stopEffect();}
 }
