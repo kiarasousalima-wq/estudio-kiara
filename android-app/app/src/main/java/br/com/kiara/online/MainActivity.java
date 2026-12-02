@@ -218,7 +218,10 @@ public final class MainActivity extends Activity {
   if(t<0)return "Última consulta · não informada";
   SimpleDateFormat f=new SimpleDateFormat("dd/MM HH:mm:ss",new Locale("pt","BR"));
   f.setTimeZone(TimeZone.getTimeZone("America/Fortaleza"));
-  return "Última consulta das fontes · "+f.format(new Date(t));
+  String stamp="Última consulta das fontes · "+f.format(new Date(t));
+  long now=System.currentTimeMillis();
+  if(t>now)return stamp+" · horário inconsistente";
+  return NoticeRules.fresh(now,t)?stamp:stamp+" · consulta antiga, não revalidada";
  }
  void addCountdown(LinearLayout l,int color){TextView t=text(countdownText(),14,color,true);t.setTag(COUNTDOWN_TAG);t.setGravity(Gravity.CENTER);t.setPadding(0,dp(7),0,dp(7));l.addView(t);}
  void addChecked(LinearLayout l){TextView t=text(checkedText(),12,MUTED,false);t.setTag(UPDATED_TAG);t.setPadding(0,dp(6),0,dp(8));l.addView(t);}
@@ -647,7 +650,7 @@ public final class MainActivity extends Activity {
  void recoveryPanel(){
   HistorySnapshot.Copy copy=historySnapshot.read(System.currentTimeMillis());
   LinearLayout p=card("Recuperação e diagnóstico",copy==null?"Cópia local ainda indisponível.":"Cópia de "+copy.rows.length()+" registros · "+formatSnapshotTime(copy.checked));
-  sub(p,"Retenção máxima da cópia local: 24 horas desde a consulta. O servidor permanece a referência; uma nova resposta substitui a cópia inteira.");
+  sub(p,"Retenção máxima da cópia local: 24 horas desde a consulta. Uma nova resposta válida substitui a cópia. Durante indisponibilidade temporária, a cópia válida é preservada e identificada como antiga.");
   action(p,"Limpar cópia local",()->new AlertDialog.Builder(this).setTitle("Limpar somente a cópia local?").setMessage("O histórico do servidor e as configurações ficam intactos.").setNegativeButton("Cancelar",null).setPositiveButton("Limpar",(d,w)->{historySnapshot.clear();render();}).show());
   action(p,"Compartilhar diagnóstico",this::shareDiagnostic);
  }
@@ -681,6 +684,7 @@ public final class MainActivity extends Activity {
  void schedule(){
   JSONArray a=list("agenda");
   addCountdown(card("Próxima extração",next()),PINK);
+  card("Programação de divulgação informada","Federal: quarta-feira, 20h; domingo, 11h (horário de Brasília). Esta referência editorial não confirma a realização de sorteios. Consulte o calendário oficial para datas e exceções.");
   if(connected())card("Horários de referência",state.data.optString("agenda_scope","Horários informados pelo servidor"));
   if(a==null||a.length()==0){card("Nenhum dado disponível",connected()?"Nenhum horário publicado pelo servidor.":detail);return;}
   for(int i=0;i<Math.min(a.length(),100);i++){JSONObject e=a.optJSONObject(i);if(e!=null)card(e.optString("label","Extração"),e.optString("date",""));}
