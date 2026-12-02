@@ -542,7 +542,7 @@ final class KiaraLocalMedia {
   }catch(Exception e){stopEffect();}
   return true;
  }
- void stopMusic(){MediaPlayer p=music;music=null;musicReady=false;dispose(p);abandonIfIdle();}
+ void stopMusic(){MediaPlayer p=music;music=null;musicReady=false;dispose(p);if(p!=null)Log.i("KIARA_AUDIO","music_stopped");abandonIfIdle();}
  void stopEffect(){MediaPlayer p=effect;effect=null;dispose(p);abandonIfIdle();}
  void stopAll(){stopMusic();stopEffect();}
 }
