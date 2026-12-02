@@ -100,8 +100,8 @@ public final class MainActivity extends Activity {
   };
   clock.setText(fortalezaClock());render();
  }
- @Override protected void onStart(){super.onStart();active=true;epoch++;cm.registerDefaultNetworkCallback(callback);ui.post(poll);ui.post(ticker);syncMusic();}
- @Override protected void onStop(){active=false;epoch++;baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
+ @Override protected void onStart(){super.onStart();active=true;BackgroundNoticeJob.setForeground(true);epoch++;cm.registerDefaultNetworkCallback(callback);ui.post(poll);ui.post(ticker);syncMusic();}
+ @Override protected void onStop(){active=false;BackgroundNoticeJob.setForeground(false);epoch++;baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
  @Override protected void onDestroy(){stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();if(previewDialog!=null)previewDialog.dismiss();worker.shutdownNow();super.onDestroy();}
  boolean hasInternet(){
   Network n=cm.getActiveNetwork();
@@ -110,7 +110,7 @@ public final class MainActivity extends Activity {
  }
  void offline(){
   if(!"Sem internet".equals(connection))epoch++;
-  state=null;baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();connection="Sem internet";detail="Reconexão automática quando a internet voltar.";render();
+  state=null;baselineReady=false;seenResults.clear();BackgroundNoticeJob.resetBaseline(this);stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();connection="Sem internet";detail="Reconexão automática quando a internet voltar.";render();
  }
  void refresh(){
   if(!active)return;
@@ -125,8 +125,8 @@ public final class MainActivity extends Activity {
    ui.post(()->{busy=false;if(!active||token!=epoch){if(active)refresh();return;}
     if(!hasInternet()){offline();return;}
     String previous=visualSignature();boolean wasConnected=connected();
-    if(error!=null){baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();}
-    else {historySnapshot.replace(received.data,System.currentTimeMillis());observePresentation(received);observeResults(received);}
+    if(error!=null){baselineReady=false;seenResults.clear();BackgroundNoticeJob.resetBaseline(this);stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();}
+    else {historySnapshot.replace(received.data,System.currentTimeMillis());BackgroundNoticeJob.accept(this,received.data,System.currentTimeMillis(),false);observePresentation(received);observeResults(received);}
     state=received;
     if(error!=null){connection="Serviço indisponível";detail=error+" • nova tentativa automática";}
     else{connection="Servidor online conectado";detail="Dados recebidos via HTTPS • "+received.data.optString("feed_status","consultando fontes");}
@@ -549,6 +549,32 @@ public final class MainActivity extends Activity {
   SimpleDateFormat f=new SimpleDateFormat("dd/MM/yyyy HH:mm:ss",new Locale("pt","BR"));f.setTimeZone(TimeZone.getTimeZone("America/Fortaleza"));
   return f.format(new Date(time));
  }
+ void noticePanel(){
+  boolean enabled=BackgroundNoticeJob.enabled(this),permitted=BackgroundNoticeJob.permitted(this);
+  LinearLayout p=card("Notificações em segundo plano",enabled?(permitted?"Ativadas · consulta periódica do próprio servidor":"Ativadas, mas bloqueadas nas permissões do Android"):"Desativadas por padrão");
+  sub(p,"Consulta periódica de aproximadamente 15 minutos ou mais, conforme bateria, internet e agendamento do Android. Não promete entrega instantânea nem mostra números nas notificações.");
+  action(p,enabled?"Desativar notificações":"Ativar notificações",()->{
+   if(BackgroundNoticeJob.enabled(this)){BackgroundNoticeJob.disable(this);render();return;}
+   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},BackgroundNoticeJob.PERMISSION_REQUEST);
+   }else enableNotices();
+  });
+  sub(p,"A primeira consulta estabelece a referência; teste, emergência, dados antigos e repetidos não geram avisos.");
+ }
+ void enableNotices(){
+  if(BackgroundNoticeJob.enable(this)){
+   if(connected())BackgroundNoticeJob.accept(this,state.data,System.currentTimeMillis(),false);
+   Toast.makeText(this,"Notificações agendadas",Toast.LENGTH_SHORT).show();
+  }else Toast.makeText(this,"Agendamento indisponível. Confira as permissões do Android.",Toast.LENGTH_LONG).show();
+  render();
+ }
+ @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+  super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+  if(requestCode==BackgroundNoticeJob.PERMISSION_REQUEST){
+   if(grantResults.length>0&&grantResults[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)enableNotices();
+   else {Toast.makeText(this,"Notificações não ativadas.",Toast.LENGTH_SHORT).show();render();}
+  }
+ }
  void recoveryPanel(){
   HistorySnapshot.Copy copy=historySnapshot.read(System.currentTimeMillis());
   LinearLayout p=card("Recuperação e diagnóstico",copy==null?"Cópia local ainda indisponível.":"Cópia de "+copy.rows.length()+" registros · "+formatSnapshotTime(copy.checked));
@@ -624,6 +650,7 @@ public final class MainActivity extends Activity {
     card("Captura ao vivo","Consulta de resultados verificados. Reconhecimento de anúncios e controle externo de OBS não estão integrados.");
     sourcesPanel();
     recoveryPanel();
+    noticePanel();
     break;
   }
  }
