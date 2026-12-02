@@ -74,6 +74,13 @@ def await_media(name,seconds=40):
         if "rendering kiara/"+name+".mp4" in logs:return
         time.sleep(1)
     raise AssertionError("Video rendering not observed: "+name)
+def await_audio(marker,seconds=30):
+    end=time.monotonic()+seconds
+    while time.monotonic()<end:
+        logs=adb("logcat","-d","-s","KIARA_AUDIO:I","*:S").decode(errors="replace")
+        if marker in logs:return
+        time.sleep(.5)
+    raise AssertionError("Audio lifecycle marker missing: "+marker)
 def mark(name):
     report["checks"][name]=True;print("PASS",name,flush=True)
 try:
@@ -98,7 +105,10 @@ try:
         if label=="Agenda":await_text("Próxima extração",30);await_text("Próxima extração ·",30);mark("agenda_countdown")
         if label=="Mais":
             scroll_to_text("Aviso sonoro");scroll_to_text("Volume:");scroll_to_text("Testar som");mark("sound_controls_visible")
-            tap_text("Testar som");mark("sound_test_action")
+            tap_text("Testar som");await_audio("effect_started");mark("sound_test_action")
+            scroll_to_text("Música de fundo");scroll_to_text("Música local")
+            tap_text("Música local");await_audio("music_started");mark("music_playback")
+            tap_text("Música local");await_audio("music_stopped");mark("music_stopped")
             scroll_to_text("Fontes e histórico");scroll_to_text("Banco de histórico");mark("health_dashboard")
             scroll_top()
         screenshot(name);mark("nav_"+name)
