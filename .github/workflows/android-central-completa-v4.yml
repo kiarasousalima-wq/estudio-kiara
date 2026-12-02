@@ -1,4 +1,4 @@
-name: Kiara Android 1.2 - build e homologação interna
+name: Kiara Android consolidada - build e homologação interna
 on:
   pull_request:
     branches: [android/interface-pc]
@@ -39,12 +39,13 @@ jobs:
       - name: Verificar regras nativas sem simulador
         run: |
           mkdir -p "$RUNNER_TEMP/kiara-tests"
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/kiara-tests" android-app/app/src/main/java/br/com/kiara/online/PresentationRules.java android-app/app/src/main/java/br/com/kiara/online/TransitionRules.java android-app/tests/PresentationRulesTest.java android-app/tests/TransitionRulesTest.java android-app/app/src/main/java/br/com/kiara/online/LocalOperation.java android-app/tests/LocalOperationTest.java android-app/app/src/main/java/br/com/kiara/online/SnapshotRules.java android-app/tests/SnapshotRulesTest.java android-app/app/src/main/java/br/com/kiara/online/NoticeRules.java android-app/tests/NoticeRulesTest.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/kiara-tests" android-app/app/src/main/java/br/com/kiara/online/PresentationRules.java android-app/app/src/main/java/br/com/kiara/online/TransitionRules.java android-app/tests/PresentationRulesTest.java android-app/tests/TransitionRulesTest.java android-app/app/src/main/java/br/com/kiara/online/LocalOperation.java android-app/tests/LocalOperationTest.java android-app/app/src/main/java/br/com/kiara/online/SnapshotRules.java android-app/tests/SnapshotRulesTest.java android-app/app/src/main/java/br/com/kiara/online/NoticeRules.java android-app/tests/NoticeRulesTest.java android-app/app/src/main/java/br/com/kiara/online/AnimalMotion.java android-app/tests/AnimalMotionTest.java
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.PresentationRulesTest
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.TransitionRulesTest
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.LocalOperationTest
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.SnapshotRulesTest
           java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.NoticeRulesTest
+          java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.AnimalMotionTest
       - name: Preparar apenas midias sinteticas internas
         run: |
           mkdir -p android-app/app/src/main/assets/kiara
@@ -96,7 +97,7 @@ jobs:
           mkdir -p release-internal
           cp android-app/app/build/outputs/apk/release/app-release-unsigned.apk release-internal/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging release-internal/app-release-unsigned.apk | tee release-internal/badging.txt
-          grep -q "name='br.com.kiara.online' versionCode='4' versionName='1.2-central'" release-internal/badging.txt
+          grep -q "name='br.com.kiara.online' versionCode='5' versionName='1.3-consolidada'" release-internal/badging.txt
           if grep -q 'application-debuggable' release-internal/badging.txt; then exit 1; fi
           (cd release-internal && sha256sum app-release-unsigned.apk > SHA256SUMS.txt)
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android-app/app/build/outputs/apk/debug/app-debug.apk
