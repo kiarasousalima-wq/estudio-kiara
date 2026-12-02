@@ -40,7 +40,7 @@ final class HistorySnapshot {
             if(!SnapshotRules.validGame(game)||!SnapshotRules.historicalDraw(now,draw,checked)||!keys.add(game+"|"+draw))
                 throw new IllegalArgumentException("identity");
             JSONArray prizes=row.getJSONArray("prizes");
-            if(prizes.length()!=SnapshotRules.positions(game))throw new IllegalArgumentException("positions");
+            if(!SnapshotRules.validPublishedCount(game,prizes.length()))throw new IllegalArgumentException("positions");
             for(int p=0;p<prizes.length();p++){
                 Object value=prizes.get(p);
                 if(!(value instanceof String)||!SnapshotRules.validPrize(game,p,(String)value))throw new IllegalArgumentException("prize");
