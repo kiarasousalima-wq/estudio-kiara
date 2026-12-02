@@ -34,6 +34,26 @@ public final class PresentationRulesTest {
         eq(PresentationRules.animalLabel("0001"),"01 · Avestruz","first group");
         eq(PresentationRules.animalLabel("062"),"16 · Leão","centena");
         eq(PresentationRules.animalLabel(""),"","no fabricated label");
+        PresentationRules.Phase waiting=PresentationRules.Phase.WAITING,pending=PresentationRules.Phase.PENDING,
+            delayed=PresentationRules.Phase.DELAYED,result=PresentationRules.Phase.RESULT;
+        eq(PresentationRules.phase(n,n+11*m,-1,-1),waiting,"desktop wait 11 minutes");
+        eq(PresentationRules.phase(n,n+10*m,-1,-1),pending,"desktop results window starts 10 minutes before");
+        eq(PresentationRules.phase(n,n,-1,-1),pending,"due but not confirmed");
+        eq(PresentationRules.phase(n,n-29*m,-1,-1),pending,"pending before late threshold");
+        eq(PresentationRules.phase(n,n-30*m,-1,-1),delayed,"late threshold");
+        eq(PresentationRules.phase(n,n-90*m,-1,-1),waiting,"expired pending event");
+        eq(PresentationRules.phase(n,n-12*m,n-12*m,n-3*m),result,"verified result retained");
+        eq(PresentationRules.phase(n,n-31*m,n-31*m,n-19*m),result,"20 minutes from observation");
+        eq(PresentationRules.phase(n,n-40*m,n-40*m,n-20*m),waiting,"return to waiting at expiry");
+        eq(PresentationRules.phase(n,-1,n-24*m,-1),waiting,"startup cannot revive previous draw");
+        eq(PresentationRules.phase(n,n+6*m,n-5*m,n-1*m),pending,"new window cannot display previous draw");
+        eq(PresentationRules.phase(n,-1,n+1,n),waiting,"future result not shown");
+        eq(PresentationRules.phase(n,-1,n-24*m,n+1),waiting,"future observation cannot revive result");
+        eq(PresentationRules.scheduledGame(n,new long[]{n+8*m,-1,-1},new long[]{-1,-1,n-25*m},new long[]{-1,-1,n-25*m},2),0,"choose active window");
+        eq(PresentationRules.scheduledGame(n,new long[]{n+60*m,n+90*m,-1},new long[]{-1,-1,-1},new long[]{-1,-1,-1},2),0,"next schedule outside windows");
+        int c=PresentationRules.scheduledGame(n,new long[]{n+2*m,n+2*m,-1},new long[]{-1,-1,-1},new long[]{-1,-1,-1},2);
+        int d=PresentationRules.scheduledGame(n+m,new long[]{n+2*m,n+2*m,-1},new long[]{-1,-1,-1},new long[]{-1,-1,-1},2);
+        eq(c!=d,true,"active modalities alternate by minute");
         System.out.println("TOTAL "+checks+" PASS");
     }
 }
