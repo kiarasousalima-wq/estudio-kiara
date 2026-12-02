@@ -67,7 +67,7 @@ public final class MainActivity extends Activity {
   if(!internalStaticClock){clock.setText(fortalezaClock());updateClockViews();}
   if(autoPreview&&(selected==0||previewPane!=null)&&(previewChanged()||transitionScene()!=lastTransitionScene))rerenderPreservingScroll();
   if(displayedPositionChecks&&!positionChecksFresh())rerenderPreservingScroll();
-  if(selected==2&&!connected()&&displayedSnapshot>=0&&!SnapshotRules.validAge(System.currentTimeMillis(),displayedSnapshot))rerenderPreservingScroll();
+  if(selected==2&&displayedSnapshot>=0&&!SnapshotRules.validAge(System.currentTimeMillis(),displayedSnapshot))rerenderPreservingScroll();
   ui.postDelayed(this,1000);
  }}};
  @Override public void onCreate(Bundle b){super.onCreate(b);
@@ -251,6 +251,7 @@ public final class MainActivity extends Activity {
  String visualSignature(){
   if(!connected())return connection+"|"+detail;
   StringBuilder s=new StringBuilder(connection);
+  s.append('|').append(HistorySnapshot.temporaryOutage(state.data));
   for(String key:new String[]{"live","history","position_checks","agenda","next","feed_status","source_health","archive_status","archive_count","history_scope","agenda_scope"})
    s.append('|').append(state.data.optString(key,""));
   return s.toString();
@@ -582,14 +583,14 @@ public final class MainActivity extends Activity {
  }
  void history(){
   filters();historyDayFilters();
-  JSONArray a=list("history");displayedSnapshot=-1L;
+  JSONArray a=connected()?HistorySnapshot.currentHistory(state.data,System.currentTimeMillis()):null;displayedSnapshot=-1L;
   boolean cached=false;
-  if(!connected()){
+  if(a==null){
    HistorySnapshot.Copy copy=historySnapshot.read(System.currentTimeMillis());
    if(copy!=null){
     a=copy.rows;cached=true;displayedSnapshot=copy.checked;
     card("Cópia local do histórico","Última consulta "+formatSnapshotTime(copy.checked)+". Dados antigos, não revalidados. Correções posteriores podem não estar incluídas. Nunca usados na tela Ao vivo.");
-   }else card("Histórico sem conexão","Nenhuma cópia local válida. Reconecte para consultar o servidor.");
+   }else card("Histórico indisponível","Nenhuma cópia local válida. Aguarde uma nova consulta verificada do servidor.");
   }
   long now=System.currentTimeMillis();String day=SnapshotRules.dayOffset(now,historyDay==2?-1:0);
   dailySummary(a,day,cached);
