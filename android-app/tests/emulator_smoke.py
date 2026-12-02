@@ -174,9 +174,9 @@ try:
     root=ui()
     # An offline copy is permitted only in History. Absence is honest if no valid copy exists.
     text=" ".join(n.get("text","") for n in root.iter("node"))
-    if "Cópia local do histórico" not in text and "Histórico sem conexão" not in text:
+    if "Cópia local do histórico" not in text and "Histórico indisponível" not in text:
         swipe(True);root=ui();text=" ".join(n.get("text","") for n in root.iter("node"))
-    assert "Cópia local do histórico" in text or "Histórico sem conexão" in text,"Missing offline history label"
+    assert "Cópia local do histórico" in text or "Histórico indisponível" in text,"Missing offline history label"
     if "Cópia local do histórico" in text:
         assert "não revalidados" in text or "não revalidada" in text,"Offline copy not marked"
         mark("offline_history_copy_identified")
