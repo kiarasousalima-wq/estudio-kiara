@@ -1,0 +1,39 @@
+package br.com.kiara.online;
+public final class PresentationRulesTest {
+    static int checks;
+    static void eq(Object actual,Object expected,String name){
+        if(!actual.equals(expected))throw new AssertionError(name+": "+actual+" != "+expected);
+        checks++;
+        System.out.println("PASS "+name);
+    }
+    public static void main(String[] args){
+        long n=PresentationRules.timestamp("2026-12-02T10:00:00-03:00"),m=60000L;
+        eq(PresentationRules.timestamp("2026-12-02T13:00:00Z"),n,"timezone");
+        eq(PresentationRules.timestamp("invalid"),-1L,"invalid timestamp");
+        eq(PresentationRules.countdown(n,n+3661000),"01:01:01","countdown");
+        eq(PresentationRules.countdown(n,n+1),"00:00:01","ceil second");
+        eq(PresentationRules.countdown(n,-1),"Horário não informado","missing schedule");
+        eq(PresentationRules.countdown(n,n),"Aguardando atualização da agenda","no negative countdown");
+        eq(PresentationRules.pollDelay(n,n+10*m,-1),10000L,"near schedule");
+        eq(PresentationRules.pollDelay(n,n+11*m,-1),30000L,"normal interval");
+        eq(PresentationRules.pollDelay(n,n-20*m,-1),10000L,"recent due");
+        eq(PresentationRules.pollDelay(n,n-21*m,-1),30000L,"expired due");
+        eq(PresentationRules.pollDelay(n,-1,n-2*m),10000L,"recent verified draw");
+        eq(PresentationRules.pollDelay(n,-1,-1),30000L,"no schedule");
+        eq(PresentationRules.automaticGame(n,new long[]{n+2*m,n+3*m,-1},new long[]{-1,-1,n-5*m},2),0,"priority upcoming");
+        eq(PresentationRules.automaticGame(n,new long[]{-1,-1,-1},new long[]{-1,-1,n-5*m},0),2,"verified fallback");
+        eq(PresentationRules.automaticGame(n,new long[]{n+90*m,n+30*m,-1},new long[]{-1,-1,-1},0),1,"next available schedule");
+        eq(PresentationRules.automaticGame(n,new long[]{-1,-1,-1},new long[]{-1,-1,-1},2),2,"manual fallback");
+        int a=PresentationRules.automaticGame(n,new long[]{-1,-1,-1},new long[]{n-2*m,n-2*m,-1},2);
+        int b=PresentationRules.automaticGame(n+m,new long[]{-1,-1,-1},new long[]{n-2*m,n-2*m,-1},2);
+        eq(a!=b,true,"minute alternation");
+        eq(PresentationRules.recentResult(n,n+1),false,"no future results");
+        eq(PresentationRules.recentResult(n,n-91*m),false,"no late alert");
+        eq(PresentationRules.recentResult(n,n-2*m),true,"recent result");
+        eq(PresentationRules.animalLabel("0000"),"25 · Vaca","zero preserved");
+        eq(PresentationRules.animalLabel("0001"),"01 · Avestruz","first group");
+        eq(PresentationRules.animalLabel("062"),"16 · Leão","centena");
+        eq(PresentationRules.animalLabel(""),"","no fabricated label");
+        System.out.println("TOTAL "+checks+" PASS");
+    }
+}
