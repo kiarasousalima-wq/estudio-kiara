@@ -718,6 +718,7 @@ public final class MainActivity extends Activity {
     transitionControls();
     presentationControls(card("Controle da prévia",""));
     card("Captura ao vivo","Consulta de resultados verificados. A interface aceita conferência por posição quando o servidor autorizado a fornece. Reconhecimento de anúncios e controle externo de OBS ainda não integrados.");
+    action(card("Transcrição local","Whisper nativo em português para arquivo de áudio autorizado. Requer modelo compatível; não publica resultados."),"Abrir transcrição local",()->startActivity(new Intent(this,VoiceActivity.class)));
     sourcesPanel();
     recoveryPanel();
     noticePanel();
