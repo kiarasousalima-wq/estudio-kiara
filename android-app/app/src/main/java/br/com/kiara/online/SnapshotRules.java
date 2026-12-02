@@ -14,6 +14,10 @@ final class SnapshotRules {
     }
     static boolean validGame(String game){return "rio".equals(game)||"look".equals(game)||"federal".equals(game);}
     static int positions(String game){return "federal".equals(game)?5:7;}
+    // Existing PC normalize_prizes accepts an explicitly verified prefix of five to seven.
+    static boolean validPublishedCount(String game,int count){
+        return validGame(game)&&count>=5&&count<=positions(game);
+    }
     static boolean validPrize(String game,int index,String value){
         if(!validGame(game)||index<0||index>=positions(game)||value==null)return false;
         return value.matches("federal".equals(game)?"[0-9]{5,6}":index==6?"[0-9]{3,4}":"[0-9]{4}");
