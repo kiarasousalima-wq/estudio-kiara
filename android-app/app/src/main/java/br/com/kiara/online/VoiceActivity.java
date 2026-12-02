@@ -73,7 +73,6 @@ public final class VoiceActivity extends Activity {
         if(busy||!NativeVoice.available())return;
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType(code==MODEL?"application/octet-stream":"audio/*");
         // Some document providers label .bin and .wav as generic files.
         i.setType("*/*");
         try{startActivityForResult(i,code);}
