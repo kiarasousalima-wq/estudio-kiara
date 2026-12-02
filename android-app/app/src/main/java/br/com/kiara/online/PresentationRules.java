@@ -49,6 +49,27 @@ final class PresentationRules {
         int group=end==0?25:(end-1)/4+1;
         return String.format(Locale.ROOT,"%02d · %s",group,ANIMALS[group-1]);
     }
+    // Adapted from the verified desktop presentation() window.
+    // receivedAt is an observation on this device, never a claimed source publication time.
+    enum Phase { WAITING, PENDING, DELAYED, RESULT }
+    static Phase phase(long now,long scheduled,long verifiedDraw,long receivedAt) {
+        boolean valid=verifiedDraw>=0 && verifiedDraw<=now;
+        long end=valid?Math.max(verifiedDraw,Math.min(receivedAt,now))+20*MINUTE:-1L;
+        if(scheduled>=0 && scheduled>verifiedDraw && scheduled-10*MINUTE<=now && now<scheduled+90*MINUTE)
+            return now>=scheduled+30*MINUTE?Phase.DELAYED:Phase.PENDING;
+        if(valid && now<end)return Phase.RESULT;
+        if(scheduled>=0 && scheduled>verifiedDraw && scheduled-10*MINUTE<=now && now<scheduled+90*MINUTE)
+            return Phase.PENDING;
+        return Phase.WAITING;
+    }
+    static int scheduledGame(long now,long[] scheduled,long[] verified,long[] received,int fallback) {
+        int[] active=new int[3];int n=0;
+        for(int i=0;i<3;i++)if(phase(now,scheduled[i],verified[i],received[i])!=Phase.WAITING)active[n++]=i;
+        if(n>0)return active[(int)Math.floorMod(now/MINUTE,(long)n)];
+        long earliest=Long.MAX_VALUE;
+        for(int i=0;i<3;i++)if(scheduled[i]>=now && scheduled[i]<earliest){earliest=scheduled[i];fallback=i;}
+        return fallback;
+    }
     static boolean recentResult(long now,long draw) {
         return draw>=0 && draw<=now && now-draw<=90*MINUTE;
     }
