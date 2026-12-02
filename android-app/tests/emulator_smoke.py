@@ -131,6 +131,13 @@ try:
             tap("Histórico Hoje");await_text("Hoje",30);mark("today_filter")
             tap("Histórico Todos");mark("all_history_filter_restored")
         if label=="Mais":
+            scroll_to_text("Controle do PC",15)
+            tap_text("Conectar ao PC / OBS")
+            await_text("Conexão privada com o computador",30)
+            await_text("Consultar estado real",30)
+            mark("pc_pairing_panel_reachable")
+            tap_text("Fechar")
+            scroll_top()
             scroll_to_text("Aviso sonoro");scroll_to_text("Volume:");scroll_to_text("Testar som");mark("sound_controls_visible")
             tap_text("Testar som");await_audio("effect_started");mark("sound_test_action")
             scroll_to_text("Música de fundo");scroll_to_text("Música local")
