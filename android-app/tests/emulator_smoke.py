@@ -6,25 +6,43 @@ report={"package":PKG,"checks":{},"server":"https://kiara-android-online.onrende
 def adb(*args,timeout=45):
     return subprocess.check_output(["adb",*args],timeout=timeout)
 def ui():
-    adb("shell","uiautomator","dump","/sdcard/kiara-ui.xml")
-    return ET.fromstring(adb("shell","cat","/sdcard/kiara-ui.xml"))
+    # A failed dump can leave the XML from the previous dialog on disk.
+    # Never accept that stale tree as evidence of the current screen.
+    for attempt in range(4):
+        try:
+            adb("shell","rm","-f","/sdcard/kiara-ui.xml")
+            result=adb("shell","uiautomator","dump","/sdcard/kiara-ui.xml").decode(errors="replace")
+            if "dumped to:" not in result:raise ValueError("UI dump did not complete")
+            root=ET.fromstring(adb("shell","cat","/sdcard/kiara-ui.xml"))
+            if not any(n.get("package")==PKG for n in root.iter("node")):raise ValueError("App not in active tree")
+            return root
+        except (subprocess.SubprocessError,ET.ParseError,ValueError):
+            time.sleep(.5)
+    raise AssertionError("No fresh UI hierarchy from Kiara")
 def await_text(expected,seconds=135):
     end=time.monotonic()+seconds
     while time.monotonic()<end:
         try:
             root=ui()
             if any(expected in n.get("text","") for n in root.iter("node")): return root
-        except (subprocess.SubprocessError, ET.ParseError): pass
+        except (subprocess.SubprocessError, ET.ParseError,AssertionError): pass
         time.sleep(2)
     raise AssertionError("Missing screen text: "+expected)
 def screenshot(name):
     (OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
 def tap(label):
-    root=ui()
-    choices=[n for n in root.iter("node") if n.get("content-desc")==label and n.get("clickable")=="true"]
-    assert len(choices)==1, "Missing clickable tab: "+label
-    x1,y1,x2,y2=map(int,re.findall(r"\d+",choices[0].get("bounds")))
-    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+    end=time.monotonic()+40
+    while time.monotonic()<end:
+        try:root=ui()
+        except AssertionError:continue
+        choices=[n for n in root.iter("node") if n.get("content-desc")==label and n.get("clickable")=="true"]
+        if len(choices)==1:
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",choices[0].get("bounds")))
+            if x2>x1 and y2>y1:
+                adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+                return
+        time.sleep(.5)
+    raise AssertionError("Missing clickable tab in fresh UI: "+label)
 def tap_text(label):
     for attempt in range(9):
         root=ui()
@@ -62,17 +80,18 @@ try:
     adb("install","-r",sys.argv[1],timeout=90)
     adb("shell","pm","clear",PKG)
     adb("logcat","-c")
-    adb("shell","am","start","-W","-n",PKG+"/.MainActivity")
+    adb("shell","am","start","-W","-n",PKG+"/.MainActivity","--ez","kiara_test_static_clock","true")
     root=await_text("Servidor online conectado",210);mark("clean_launch_real_https")
     wait_visible=any("AGUARDANDO RESULTADOS" in n.get("text","") for n in root.iter("node"))
     await_media("espera" if wait_visible else "resultados");mark("media_initial_rendered")
     await_text("Próxima extração ·",30);mark("countdown_visible");screenshot("01-central")
     tap_text("Abrir prévia em tela cheia");await_text("Fechar prévia",30);screenshot("08-preview");tap_text("Fechar prévia");mark("full_preview")
+    await_text("Prévia da transmissão",40);mark("preview_closed_to_central")
     tap("Central");tap_text("Pausar prévia");scroll_top();await_text("PRÉVIA PAUSADA",30);mark("local_preview_pause")
     screenshot("10-paused")
     tap_text("Retomar prévia");scroll_top();tap_text("Modo automático · desativado");scroll_top();scroll_to_text("Modo automático · ativado");mark("automatic_mode_toggle")
     tap_text("Modo automático · ativado");scroll_top();scroll_to_text("Modo automático · desativado");mark("manual_mode_restored")
-    for label,title,name in [("Ao vivo","Ao vivo","02-live"),("Histórico","Histórico","03-history"),("Agenda","Agenda","04-agenda"),("Mais","Sistema","05-more")]:
+    for label,title,name in [("Ao vivo","RESULTADOS DAS LOTERIAS","02-live"),("Histórico","FONTES E HISTÓRICO","03-history"),("Agenda","HORÁRIOS E EXTRAÇÕES","04-agenda"),("Mais","Sistema","05-more")]:
         tap(label)
         root=await_text(title,30)
         assert any(n.get("content-desc")==label and n.get("clickable")=="true" for n in root.iter("node"))
