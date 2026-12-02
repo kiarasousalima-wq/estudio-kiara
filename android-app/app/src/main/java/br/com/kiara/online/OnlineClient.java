@@ -18,6 +18,7 @@ final class OnlineClient {
   HttpsURLConnection c=(HttpsURLConnection)uri.toURL().openConnection();
   c.setConnectTimeout(15000);c.setReadTimeout(90000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
   c.setRequestProperty("Accept","application/json");c.setRequestProperty("Cache-Control","no-cache");
+  if(ENDPOINT.equals(address))c.setRequestProperty("X-Kiara-Calendar","2");
   try {
    if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());
    try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){

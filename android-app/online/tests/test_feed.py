@@ -100,4 +100,35 @@ class FeedTests(unittest.TestCase):
             with self.subTest(patch=patch):
                 self.assertEqual(empty_state(now,{**p,**patch})["federal_calendar"],[])
 
+    def test_legacy_and_calendar_clients_receive_compatible_agendas(self):
+        from server import state_for_client
+        from feed import schedule
+        from kiara3.core import parse_time
+        now=datetime(2026,12,2,19,0,tzinfo=TZ)
+        state=empty_state(now)
+        state["live"]=[{"game":"federal","draw_at":"2026-11-25T00:00:00-03:00","prizes":["000001"]}]
+        original=dict(state)
+        old=state_for_client(state)
+        new=state_for_client(state,"2")
+        expected=[e["draw_at"] for e in schedule(now) if parse_time(e["draw_at"])>now][:28]
+        self.assertEqual([e["draw_at"] for e in old["agenda"]],expected)
+        self.assertTrue(all(e["game"]!="federal" for e in old["agenda"]))
+        self.assertNotIn("federal_calendar",old)
+        self.assertEqual(old["next"],old["agenda"][0]["label"]+" · "+old["agenda"][0]["date"])
+        self.assertTrue(any(e["game"]=="federal" for e in new["agenda"]))
+        self.assertEqual(new["federal_calendar"],state["federal_calendar"])
+        self.assertEqual(old["live"],new["live"])
+        self.assertEqual(old["history"],new["history"])
+        self.assertNotIn("_legacy_agenda",old)
+        self.assertNotIn("_legacy_agenda",new)
+        self.assertEqual(state,original)
+        self.assertEqual(state_for_client(state,"unknown"),old)
+
+    def test_calendar_projection_survives_archive_without_database(self):
+        from archive import Archive
+        from server import state_for_client
+        state=Archive(None).sync(empty_state(datetime(2026,12,2,19,0,tzinfo=TZ)))
+        self.assertEqual(state_for_client(state)["archive_status"],"não configurado")
+        self.assertEqual(state_for_client(state,"2")["federal_calendar"],state["federal_calendar"])
+
 if __name__=="__main__":unittest.main()

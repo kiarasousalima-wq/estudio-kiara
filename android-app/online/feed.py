@@ -94,12 +94,18 @@ def federal_calendar(now, caixa_payload=None):
 
 def empty_state(now, caixa_payload=None):
     official=federal_calendar(now,caixa_payload)
-    events=sorted(schedule(now)+official,key=lambda e:(e["draw_at"],e["game"]))
-    future=[e for e in events if parse_time(e["draw_at"])>now][:28]
-    agenda=[{"game":e["game"],"label":e["label"] if e["game"]=="federal" else e["label"]+" · referência","date":parse_time(e["draw_at"]).strftime("%d/%m/%Y %H:%M"),"draw_at":e["draw_at"]} for e in future]
+    reference=schedule(now)
+    def agenda_for(events):
+        future=[e for e in events if parse_time(e["draw_at"])>now][:28]
+        return [{"game":e["game"],"label":e["label"] if e["game"]=="federal" else e["label"]+" · referência","date":parse_time(e["draw_at"]).strftime("%d/%m/%Y %H:%M"),"draw_at":e["draw_at"]} for e in future]
+    # Older clients interpret Federal date-only results as midnight; keep their
+    # original Rio/Look agenda while the calendar-aware client opts in.
+    legacy_agenda=agenda_for(reference)
+    events=sorted(reference+official,key=lambda e:(e["draw_at"],e["game"]))
+    agenda=agenda_for(events)
     next_label=(agenda[0]["label"]+" · "+agenda[0]["date"]) if agenda else "Sem horário de referência"
     return {"schema":1,"service":"kiara-online","ready":True,"live":[],"history":[],"position_checks":[],"agenda":agenda,
-            "next":next_label,"federal_calendar":official,"feed_mode":"public_readonly","feed_status":"consultando","checked_at":None,
+            "next":next_label,"federal_calendar":official,"_legacy_agenda":legacy_agenda,"feed_mode":"public_readonly","feed_status":"consultando","checked_at":None,
             "source_health":{},"history_scope":"Resultados disponíveis nas páginas consultadas; sem arquivo permanente.",
             "agenda_scope":("Rio/Look: referência do PC. Federal: cronograma CAIXA de dezembro/2026, de 11/11/2026, sujeito a alterações; datas adicionais explicitamente informadas pela CAIXA usam horário editorial." if (now.year,now.month)==(2026,12) else
                             "Rio/Look: referência do PC. Federal: datas explicitamente informadas pela CAIXA; horário editorial, não calendário mensal completo." if official else
