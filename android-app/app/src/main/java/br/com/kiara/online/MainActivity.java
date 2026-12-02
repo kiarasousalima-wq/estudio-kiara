@@ -317,16 +317,18 @@ public final class MainActivity extends Activity {
   JSONObject item=previewPaused||(autoPreview&&phase!=PresentationRules.Phase.RESULT)?null:latestFor(list("live"),game);
   String waitingHeading=autoPreview&&phase==PresentationRules.Phase.DELAYED?"RESULTADO ATRASADO":autoPreview&&phase==PresentationRules.Phase.PENDING?"RESULTADOS · AGUARDANDO PUBLICAÇÃO":"AGUARDANDO RESULTADOS";
   TextView heading=text(previewPaused?"PRÉVIA PAUSADA":item==null?waitingHeading:item.optString("label",games[game]),17,Color.WHITE,true);heading.setGravity(Gravity.CENTER);heading.setPadding(0,dp(14),0,dp(10));frame.addView(heading);
-  TextView source=text(previewPaused?"Pausa local de segurança":item==null?(connected()?games[game]+" • Nenhuma extração verificada":"Conexão indisponível"):games[game]+" • "+item.optString("date","")+" • Resultado recebido",12,0xfff3cbe5,false);source.setGravity(Gravity.CENTER);frame.addView(source);
+  boolean resultWindow=autoPreview&&connected()&&!previewPaused&&(phase==PresentationRules.Phase.PENDING||phase==PresentationRules.Phase.DELAYED||phase==PresentationRules.Phase.RESULT);
+  String sourceText=previewPaused?"Pausa local de segurança":item!=null?games[game]+" • "+item.optString("date","")+" • Resultado recebido":!connected()?"Conexão indisponível":resultWindow?games[game]+" • Horário de referência · aguardando fonte":autoPreview?games[game]+" • Fora da janela de apresentação":games[game]+" • Nenhuma extração verificada";
+  TextView source=text(sourceText,12,0xfff3cbe5,false);source.setGravity(Gravity.CENTER);frame.addView(source);
   addCountdown(frame,GOLD);
   LinearLayout scene=new LinearLayout(this);scene.setGravity(Gravity.CENTER_VERTICAL);
   LinearLayout.LayoutParams sceneParams=new LinearLayout.LayoutParams(-1,-2);sceneParams.topMargin=dp(8);frame.addView(scene,sceneParams);
-  KiaraVideo avatar=new KiaraVideo(this,item!=null);
-  LinearLayout.LayoutParams avatarParams=new LinearLayout.LayoutParams(0,dp(item==null?148:196),1);
+  KiaraVideo avatar=new KiaraVideo(this,item!=null||resultWindow);
+  LinearLayout.LayoutParams avatarParams=new LinearLayout.LayoutParams(0,dp(item==null&&!resultWindow?148:196),1);
   avatarParams.rightMargin=dp(8);scene.addView(avatar,avatarParams);
   LinearLayout table=column();table.setPadding(dp(5),dp(5),dp(5),dp(5));table.setBackground(box(PANEL,LINE,8));
   scene.addView(table,new LinearLayout.LayoutParams(0,-2,2));
-  if(item!=null)prizeTable(table,item,game,true);
+  if(item!=null||resultWindow)prizeTable(table,item,game,true);
   else {TextView waiting=text(previewPaused?"Prévia pausada":"Aguardando publicação",15,INK,true);waiting.setGravity(Gravity.CENTER);table.addView(waiting);sub(table,previewPaused?"Use Retomar prévia na Central.":"Os resultados confirmados aparecerão aqui.");}
   TextView footer=text(connected()?"●  CONSULTA ONLINE":"○  AGUARDANDO CONEXÃO",11,GOLD,true);footer.setGravity(Gravity.CENTER);footer.setPadding(0,dp(14),0,0);frame.addView(footer);
   return frame;
