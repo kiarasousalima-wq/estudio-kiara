@@ -40,6 +40,9 @@ public final class MainActivity extends Activity {
  String lastPreviewPhase="";
  boolean internalStaticClock=false;
  SharedPreferences prefs;
+ HistorySnapshot historySnapshot;
+ int historyDay=0;
+ long displayedSnapshot=-1L;
  ToneGenerator tone;
  KiaraLocalMedia localMedia;
  boolean musicEnabled=false;
@@ -60,6 +63,7 @@ public final class MainActivity extends Activity {
  final Runnable ticker=new Runnable(){public void run(){if(active){
   if(!internalStaticClock){clock.setText(fortalezaClock());updateClockViews();}
   if(autoPreview&&(selected==0||previewPane!=null)&&(previewChanged()||transitionScene()!=lastTransitionScene))rerenderPreservingScroll();
+  if(selected==2&&!connected()&&displayedSnapshot>=0&&!SnapshotRules.validAge(System.currentTimeMillis(),displayedSnapshot))rerenderPreservingScroll();
   ui.postDelayed(this,1000);
  }}};
  @Override public void onCreate(Bundle b){super.onCreate(b);
@@ -67,6 +71,7 @@ public final class MainActivity extends Activity {
   internalStaticClock=(getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 &&
       getIntent().getBooleanExtra("kiara_test_static_clock",false);
   prefs=getSharedPreferences("kiara_local",MODE_PRIVATE);
+  historySnapshot=new HistorySnapshot(this);
   autoPreview=prefs.getBoolean("auto_preview",false);
   previewPaused=prefs.getBoolean("preview_paused",false);
   soundEnabled=prefs.getBoolean("sound_enabled",false);
@@ -121,7 +126,7 @@ public final class MainActivity extends Activity {
     if(!hasInternet()){offline();return;}
     String previous=visualSignature();boolean wasConnected=connected();
     if(error!=null){baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();}
-    else {observePresentation(received);observeResults(received);}
+    else {historySnapshot.replace(received.data,System.currentTimeMillis());observePresentation(received);observeResults(received);}
     state=received;
     if(error!=null){connection="Serviço indisponível";detail=error+" • nova tentativa automática";}
     else{connection="Servidor online conectado";detail="Dados recebidos via HTTPS • "+received.data.optString("feed_status","consultando fontes");}
@@ -354,7 +359,7 @@ public final class MainActivity extends Activity {
   JSONArray p=item==null?null:item.optJSONArray("prizes");
   if(p==null||p.isNull(i))return "";
   Object raw=p.opt(i);if(!(raw instanceof String))return "";
-  String v=(String)raw;return v.matches(game==2?"[0-9]{5,6}":i==6?"[0-9]{3,4}":"[0-9]{4}")?v:"";
+  String v=(String)raw;return SnapshotRules.validPrize(gameKeys[game],i,v)?v:"";
  }
  String attribution(JSONObject item){
   if(item==null)return "";
@@ -492,26 +497,82 @@ public final class MainActivity extends Activity {
  String fortalezaDay(long millis){
   SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.ROOT);f.setTimeZone(TimeZone.getTimeZone("America/Fortaleza"));return f.format(new Date(millis));
  }
- void dailySummary(JSONArray a){
-  if(!connected())return;
+ void dailySummary(JSONArray a,String day,boolean cached){
+  if(a==null)return;
   int[] counts=new int[3];long[] latest={-1L,-1L,-1L};
-  Set<String> unique=new HashSet<>();long now=System.currentTimeMillis();String today=fortalezaDay(now);
+  Set<String> unique=new HashSet<>();long now=System.currentTimeMillis();
   if(a!=null)for(int i=0;i<a.length();i++){
    JSONObject item=a.optJSONObject(i);if(item==null)continue;long t=timestamp(item);
    int game=Arrays.asList(gameKeys).indexOf(item.optString("game",""));
-   if(game<0||t<0||t>now||!today.equals(fortalezaDay(t))||!unique.add(gameKeys[game]+"|"+t))continue;
+   if(game<0||t<0||t>now||!day.equals(fortalezaDay(t))||!unique.add(gameKeys[game]+"|"+t))continue;
    counts[game]++;latest[game]=Math.max(latest[game],t);
   }
-  LinearLayout p=card("Resumo do dia","Extrações verificadas disponíveis no histórico de hoje, em Fortaleza.");
+  LinearLayout p=card("Resumo do dia",day+" · Fortaleza · "+(cached?"cópia local não revalidada":"registros recebidos do servidor"));
   SimpleDateFormat f=new SimpleDateFormat("HH:mm",Locale.ROOT);f.setTimeZone(TimeZone.getTimeZone("America/Fortaleza"));
   for(int g=0;g<3;g++)sub(p,games[g]+" · "+counts[g]+" registro(s)"+(latest[g]>=0?" · último às "+f.format(new Date(latest[g])):""));
   sub(p,"Resumo dos registros recebidos, não garantia de cobertura de todas as extrações.");
  }
  void history(){
-  filters();JSONArray a=list("history");dailySummary(a);boolean found=false;
-  if(a!=null)for(int i=0;i<Math.min(a.length(),100);i++){JSONObject e=a.optJSONObject(i);if(e==null||!gameKeys[modality].equalsIgnoreCase(e.optString("game")))continue;
-   found=true;LinearLayout l=card(e.optString("label","Extração"),e.optString("date",""));prizeTable(l,e,modality,true);}
-  if(!found)card("Nenhum dado disponível",connected()?"Não há histórico de "+games[modality]+" publicado.":detail);
+  filters();historyDayFilters();
+  JSONArray a=list("history");displayedSnapshot=-1L;
+  boolean cached=false;
+  if(!connected()){
+   HistorySnapshot.Copy copy=historySnapshot.read(System.currentTimeMillis());
+   if(copy!=null){
+    a=copy.rows;cached=true;displayedSnapshot=copy.checked;
+    card("Cópia local do histórico","Última consulta "+formatSnapshotTime(copy.checked)+". Dados antigos, não revalidados. Correções posteriores podem não estar incluídas. Nunca usados na tela Ao vivo.");
+   }else card("Histórico sem conexão","Nenhuma cópia local válida. Reconecte para consultar o servidor.");
+  }
+  long now=System.currentTimeMillis();String day=SnapshotRules.dayOffset(now,historyDay==2?-1:0);
+  dailySummary(a,day,cached);
+  boolean found=false;
+  if(a!=null)for(int i=0;i<Math.min(a.length(),SnapshotRules.MAX_ROWS);i++){
+   JSONObject e=a.optJSONObject(i);
+   if(e==null||!gameKeys[modality].equalsIgnoreCase(e.optString("game")))continue;
+   long time=timestamp(e);
+   if(time<0||time>now||(historyDay!=0&&!day.equals(SnapshotRules.day(time))))continue;
+   found=true;LinearLayout l=card(e.optString("label","Extração"),e.optString("date",""));if(cached)sub(l,"Cópia local · não revalidada");prizeTable(l,e,modality,true);
+  }
+  if(!found)card("Nenhum dado disponível",a!=null?"Nenhum registro de "+games[modality]+" no período selecionado.":detail);
+ }
+ void historyDayFilters(){
+  LinearLayout row=new LinearLayout(this);content.addView(row);
+  String[] names={"Todos","Hoje","Ontem"};
+  for(int i=0;i<names.length;i++){
+   final int id=i;TextView t=text(names[i],13,i==historyDay?Color.WHITE:INK,true);
+   t.setGravity(Gravity.CENTER);t.setMinHeight(dp(44));t.setBackground(box(i==historyDay?PINK:PANEL,i==historyDay?PINK:LINE,10));
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),0,dp(2),dp(8));row.addView(t,p);
+   t.setContentDescription("Histórico "+names[i]);t.setOnClickListener(v->{historyDay=id;render();scroll.scrollTo(0,0);});
+  }
+ }
+ String formatSnapshotTime(long time){
+  SimpleDateFormat f=new SimpleDateFormat("dd/MM/yyyy HH:mm:ss",new Locale("pt","BR"));f.setTimeZone(TimeZone.getTimeZone("America/Fortaleza"));
+  return f.format(new Date(time));
+ }
+ void recoveryPanel(){
+  HistorySnapshot.Copy copy=historySnapshot.read(System.currentTimeMillis());
+  LinearLayout p=card("Recuperação e diagnóstico",copy==null?"Cópia local ainda indisponível.":"Cópia de "+copy.rows.length()+" registros · "+formatSnapshotTime(copy.checked));
+  sub(p,"Retenção máxima da cópia local: 24 horas desde a consulta. O servidor permanece a referência; uma nova resposta substitui a cópia inteira.");
+  action(p,"Limpar cópia local",()->new AlertDialog.Builder(this).setTitle("Limpar somente a cópia local?").setMessage("O histórico do servidor e as configurações ficam intactos.").setNegativeButton("Cancelar",null).setPositiveButton("Limpar",(d,w)->{historySnapshot.clear();render();}).show());
+  action(p,"Compartilhar diagnóstico",this::shareDiagnostic);
+ }
+ void shareDiagnostic(){
+  StringBuilder report=new StringBuilder("KIARA · Diagnóstico de funcionamento\n");
+  try{report.append("Versão: ").append(getPackageManager().getPackageInfo(getPackageName(),0).versionName).append('\n');}catch(Exception ignored){}
+  report.append("Android API: ").append(Build.VERSION.SDK_INT).append('\n');
+  report.append("Conexão: ").append(connection).append('\n').append(checkedText()).append('\n');
+  report.append("Modo local: ").append(LocalOperation.output(previewPaused,testMode,connected()).name()).append('\n');
+  if(connected()){
+   for(String key:new String[]{"feed_status","archive_status","history_scope"})report.append(key).append(": ").append(state.data.optString(key,"não informado")).append('\n');
+   for(String key:new String[]{"live","history","agenda"}){JSONArray rows=list(key);report.append(key).append(": ").append(rows==null?0:rows.length()).append(" registros\n");}
+   JSONObject health=state.data.optJSONObject("source_health");
+   if(health!=null){Iterator<String> keys=health.keys();while(keys.hasNext()){JSONObject v=health.optJSONObject(keys.next());if(v!=null)report.append(v.optString("name")).append(" / ").append(v.optString("game")).append(": ").append(v.optString("status")).append('\n');}}
+  }
+  HistorySnapshot.Copy copy=historySnapshot.read(System.currentTimeMillis());
+  report.append("Cópia local: ").append(copy==null?"indisponível":copy.rows.length()+" registros, "+formatSnapshotTime(copy.checked)).append('\n');
+  report.append("Sem números de premiações, credenciais, identificadores pessoais ou gravações.");
+  Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,"Diagnóstico Kiara").putExtra(Intent.EXTRA_TEXT,report.toString());
+  startActivity(Intent.createChooser(share,"Compartilhar diagnóstico"));
  }
  void sourcesPanel(){
   if(!connected()){card("Fontes",detail);return;}
@@ -562,6 +623,7 @@ public final class MainActivity extends Activity {
     presentationControls(card("Controle da prévia",""));
     card("Captura ao vivo","Consulta de resultados verificados. Reconhecimento de anúncios e controle externo de OBS não estão integrados.");
     sourcesPanel();
+    recoveryPanel();
     break;
   }
  }
