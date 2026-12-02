@@ -43,11 +43,19 @@ final class PresentationRules {
     }
     private static final String[] ANIMALS={"Avestruz","Águia","Burro","Borboleta","Cachorro","Cabra","Carneiro","Camelo","Cobra","Coelho","Cavalo","Elefante","Galo","Gato","Jacaré","Leão","Macaco","Porco","Pavão","Peru","Touro","Tigre","Urso","Veado","Vaca"};
     // Same mapping as desktop core.py animal(); applied only to displayed verified results.
-    static String animalLabel(String number) {
-        if(number==null||!number.matches("[0-9]{3,4}"))return "";
+    private static final String[] ANIMAL_FILES={"avestruz","aguia","burro","borboleta","cachorro","cabra","carneiro","camelo","cobra","coelho","cavalo","elefante","galo","gato","jacare","leao","macaco","porco","pavao","peru","touro","tigre","urso","veado","vaca"};
+    static int animalGroup(String number) {
+        if(number==null||!number.matches("[0-9]{3,4}"))return 0;
         int end=Integer.parseInt(number.substring(number.length()-2));
-        int group=end==0?25:(end-1)/4+1;
-        return String.format(Locale.ROOT,"%02d · %s",group,ANIMALS[group-1]);
+        return end==0?25:(end-1)/4+1;
+    }
+    static String animalLabel(String number) {
+        int group=animalGroup(number);
+        return group==0?"":String.format(Locale.ROOT,"%02d · %s",group,ANIMALS[group-1]);
+    }
+    static String animalAsset(String number) {
+        int group=animalGroup(number);
+        return group==0?"":"kiara/animals/"+ANIMAL_FILES[group-1]+".png";
     }
     // Adapted from the verified desktop presentation() window.
     // receivedAt is an observation on this device, never a claimed source publication time.
