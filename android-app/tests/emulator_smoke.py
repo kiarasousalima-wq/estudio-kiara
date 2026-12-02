@@ -28,6 +28,19 @@ def await_text(expected,seconds=135):
         except (subprocess.SubprocessError, ET.ParseError,AssertionError): pass
         time.sleep(2)
     raise AssertionError("Missing screen text: "+expected)
+def await_preview_closed(seconds=40):
+    """Verify the actual return from the dialog, independent of preserved scroll."""
+    end=time.monotonic()+seconds
+    while time.monotonic()<end:
+        try:
+            nodes=list(ui().iter("node"))
+            central=any(n.get("content-desc")=="Central" and n.get("clickable")=="true" for n in nodes)
+            open_button=any(n.get("text")=="Abrir prévia em tela cheia" and n.get("clickable")=="true" for n in nodes)
+            close_button=any(n.get("text")=="Fechar prévia" for n in nodes)
+            if central and open_button and not close_button:return
+        except AssertionError:pass
+        time.sleep(.5)
+    raise AssertionError("Preview dialog did not return to Central")
 def screenshot(name):
     (OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
 def tap(label):
@@ -94,7 +107,7 @@ try:
     await_media("espera" if wait_visible else "resultados");mark("media_initial_rendered")
     await_text("Próxima extração ·",30);mark("countdown_visible");screenshot("01-central")
     tap_text("Abrir prévia em tela cheia");await_text("Fechar prévia",30);screenshot("08-preview");tap_text("Fechar prévia");mark("full_preview")
-    await_text("Prévia da transmissão",40);mark("preview_closed_to_central")
+    await_preview_closed();mark("preview_closed_to_central")
     tap("Central");tap_text("Pausar prévia");scroll_top();await_text("PRÉVIA PAUSADA",30);mark("local_preview_pause")
     screenshot("10-paused")
     tap("Ao vivo");await_text("PAUSA DE SEGURANÇA",40);mark("emergency_live_gate")
