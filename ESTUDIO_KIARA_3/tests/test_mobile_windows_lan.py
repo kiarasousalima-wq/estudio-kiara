@@ -1,0 +1,97 @@
+"""Windows-only isolated test of the V9 Mobile listener and local panel."""
+import hashlib
+import http.client
+import json
+import os
+import ssl
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from kiara3.mobile_admin import route_host
+from kiara3.mobile_lan import PORT, private_host
+from kiara3.server import KiaraServer
+from kiara3.storage import Store
+
+
+@unittest.skipUnless(os.name == "nt", "Windows DPAPI and private LAN required")
+class MobileWindowsLanTest(unittest.TestCase):
+    def test_panel_pairing_tls_command_and_revocation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(Path(directory) / "test.sqlite3")
+            server = KiaraServer(("127.0.0.1", 0), store, {"sources": []})
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .02}, daemon=True)
+            thread.start()
+            try:
+                host = private_host(route_host())
+
+                def panel(action, body=None):
+                    conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                    try:
+                        conn.request("POST", "/api/mobile/" + action, json.dumps(body or {}),
+                                     {"Content-Type": "application/json", "X-Kiara-Token": server.token})
+                        response = conn.getresponse()
+                        return response.status, json.loads(response.read())
+                    finally:
+                        conn.close()
+
+                status, state = panel("status")
+                self.assertEqual((status, state["active"]), (200, False))
+                status, state = panel("start")
+                self.assertEqual((status, state["active"]), (200, True))
+                status, state = panel("pair")
+                self.assertEqual(status, 200)
+                scheme, address, port, fingerprint, pairing = state["pairing"].split("|")
+                self.assertEqual((scheme, address, port), ("KIARA2", host, str(PORT)))
+
+                cert = server.mobile_admin.service.lan.store.data["cert"]
+                context = ssl.create_default_context(cadata=cert)
+                context.check_hostname = False  # The exact leaf fingerprint authenticates the private IP.
+
+                def mobile(method, path, body=None, token=None):
+                    conn = http.client.HTTPSConnection(host, PORT, context=context, timeout=5)
+                    headers = {"Accept": "application/json"}
+                    if body is not None:
+                        headers["Content-Type"] = "application/json"
+                        body = json.dumps(body)
+                    if token is not None:
+                        headers["Authorization"] = "Bearer " + token
+                    try:
+                        conn.connect()
+                        self.assertEqual(hashlib.sha256(conn.sock.getpeercert(binary_form=True)).hexdigest(), fingerprint)
+                        conn.request(method, path, body, headers)
+                        response = conn.getresponse()
+                        return response.status, json.loads(response.read())
+                    finally:
+                        conn.close()
+
+                wrong = ("B" if pairing[0] == "A" else "A") + pairing[1:]
+                self.assertEqual(mobile("POST", "/operacao/parear", {"pairing": wrong})[0], 403)
+                status, state = mobile("POST", "/operacao/parear", {"pairing": pairing})
+                self.assertEqual(status, 200)
+                token = state["token"]
+                self.assertEqual(mobile("POST", "/operacao/parear", {"pairing": pairing})[0], 403)
+                self.assertEqual(mobile("GET", "/operacao/estado", token=token),
+                                 (200, {"simulation": False, "hold": False}))
+                self.assertEqual(mobile("POST", "/operacao/preparar", {"action": "ativar_emergencia"}, token)[0], 404)
+                self.assertEqual(panel("enable", {"confirm": "OPERACAO REAL"})[0], 200)
+                status, ticket = mobile("POST", "/operacao/preparar", {"action": "ativar_emergencia"}, token)
+                self.assertEqual(status, 200)
+                self.assertEqual(mobile("POST", "/operacao/confirmar",
+                                        {"action": "ativar_emergencia", "confirmation": ticket["confirmation"]}, token),
+                                 (200, {"status": "verificado"}))
+                self.assertEqual(mobile("GET", "/operacao/estado", token=token),
+                                 (200, {"simulation": False, "hold": True}))
+                self.assertEqual(panel("revoke", {"confirm": "REVOGAR"})[0], 200)
+                self.assertEqual(mobile("GET", "/operacao/estado", token=token)[0], 403)
+                self.assertEqual(panel("stop")[0], 200)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(5)
+                store.close()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
