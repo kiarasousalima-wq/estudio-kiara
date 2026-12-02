@@ -275,7 +275,7 @@ public final class MainActivity extends Activity {
  void toggleTestMode(){
   boolean desired=!testMode;
   new AlertDialog.Builder(this).setTitle(desired?"Ativar modo de teste local?":"Voltar ao modo real?")
-   .setMessage(desired?"A prévia e a aba Ao vivo exibirão somente espaços vazios de ensaio. O histórico real permanece separado. Não haverá publicação nem alteração do banco.":"Os dados verificados poderão reaparecer. A pausa de emergência continuará ativa se estiver ligada.")
+   .setMessage(desired?"A prévia e a aba Ao vivo exibirão somente espaços vazios de ensaio, salvo se a pausa de segurança estiver ativa. O histórico real permanece separado. Não haverá publicação nem alteração do banco.":"Os dados verificados poderão reaparecer. A pausa de emergência continuará ativa se estiver ligada.")
    .setNegativeButton("Cancelar",null).setPositiveButton(desired?"Ativar teste":"Voltar ao real",(d,w)->{
     cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();testMode=desired;
     prefs.edit().putBoolean("local_test_mode",testMode).apply();
@@ -480,6 +480,7 @@ public final class MainActivity extends Activity {
  }
  void liveResults(){
   filters();
+  if(previewPaused){card("PAUSA DE SEGURANÇA","A saída de resultados está bloqueada neste aparelho. O histórico confirmado permanece separado.");return;}
   if(testMode){LinearLayout p=card("MODO TESTE · SEM RESULTADOS REAIS","Estrutura de ensaio isolada. Nenhum resultado recebido será exibido nesta aba.");prizeTable(p,null,modality,false);return;}
   JSONObject item=latestFor(list("live"),modality);
   if(item==null)card("Nenhum dado disponível",connected()?"Nenhuma extração de "+games[modality]+" publicada.":detail);
