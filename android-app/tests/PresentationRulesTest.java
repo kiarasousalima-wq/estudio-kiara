@@ -69,6 +69,13 @@ public final class PresentationRulesTest {
         eq(PresentationRules.editorialGame(wed,new long[]{-1,-1,wed},v,r,0),2,"Federal actual event allowed in window");
         eq(PresentationRules.editorialGame(wed,new long[]{-1,-1,-1},v,r,2),0,"no invented Federal event");
         eq(PresentationRules.editorialGame(n,new long[]{-1,n+2*m,n+2*m},v,r,2),1,"Rio Look automatic focus preserved");
+        long midnight=PresentationRules.timestamp("2026-12-02T00:00:00-03:00");
+        eq(PresentationRules.federalPresentationTime(midnight,wed),wed,"date-only Federal uses official slot for presentation");
+        eq(PresentationRules.federalPresentationTime(midnight,-1L),-1L,"no Federal presentation without explicit slot");
+        eq(PresentationRules.federalPresentationTime(midnight,sun),-1L,"old Federal date cannot use another day slot");
+        eq(PresentationRules.federalPresentationTime(midnight,wed-m),-1L,"wrong Federal slot time rejected");
+        eq(PresentationRules.federalPresentationTime(wed,wed),-1L,"no rewrite of non-midnight identity");
+        eq(PresentationRules.phase(wed+m,wed,PresentationRules.federalPresentationTime(midnight,wed),wed),result,"same-day verified Federal enters result phase");
         java.util.Set<String> files=new java.util.HashSet<>();
         for(int i=0;i<100;i++){
             String value=String.format(java.util.Locale.ROOT,"%04d",i);

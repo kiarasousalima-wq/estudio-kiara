@@ -50,14 +50,28 @@ def position_check_item(event, verified):
             "draw_at":draw.isoformat(),"position_state":"conflict" if conflict else "complete" if count == 7 else "partial",
             "positions":positions, "confirmed_count":count}
 
+# Explicit monthly Federal dates, never an inferred weekly draw.
+# CAIXA schedule dated 11/11/2026; subject to official revisions.
+# https://www.caixa.gov.br/Downloads/caixa-loterias/Cronograma_12_Dezembro_2026.pdf
+FEDERAL_DEC_2026 = ((2,20),(6,11),(9,20),(13,11),(16,20),(20,11),(23,20))
+
+def federal_calendar(now):
+    if (now.year,now.month)!=(2026,12):
+        return []
+    return [{"game":"federal","label":"Federal · cronograma CAIXA",
+             "draw_at":datetime(2026,12,day,hour,tzinfo=TZ).isoformat(timespec="seconds")}
+            for day,hour in FEDERAL_DEC_2026]
+
 def empty_state(now):
-    future=[e for e in schedule(now) if parse_time(e["draw_at"])>now][:28]
-    agenda=[{"game":e["game"],"label":e["label"]+" · referência","date":parse_time(e["draw_at"]).strftime("%d/%m/%Y %H:%M"),"draw_at":e["draw_at"]} for e in future]
+    official=federal_calendar(now)
+    events=sorted(schedule(now)+official,key=lambda e:(e["draw_at"],e["game"]))
+    future=[e for e in events if parse_time(e["draw_at"])>now][:28]
+    agenda=[{"game":e["game"],"label":e["label"] if e["game"]=="federal" else e["label"]+" · referência","date":parse_time(e["draw_at"]).strftime("%d/%m/%Y %H:%M"),"draw_at":e["draw_at"]} for e in future]
     next_label=(agenda[0]["label"]+" · "+agenda[0]["date"]) if agenda else "Sem horário de referência"
     return {"schema":1,"service":"kiara-online","ready":True,"live":[],"history":[],"position_checks":[],"agenda":agenda,
-            "next":next_label,"feed_mode":"public_readonly","feed_status":"consultando","checked_at":None,
+            "next":next_label,"federal_calendar":official,"feed_mode":"public_readonly","feed_status":"consultando","checked_at":None,
             "source_health":{},"history_scope":"Resultados disponíveis nas páginas consultadas; sem arquivo permanente.",
-            "agenda_scope":"Horários de referência do PC, sujeitos a mudanças; sem calendário Federal presumido."}
+            "agenda_scope":("Rio/Look: referência do PC. Federal: cronograma CAIXA de dezembro/2026, de 11/11/2026, sujeito a alterações." if official else "Horários de referência do PC, sujeitos a mudanças; sem calendário Federal confirmado para o mês.")}
 
 def project(now, data, errors=None, *, include_position_checks=False):
     state=empty_state(now)

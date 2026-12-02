@@ -143,10 +143,22 @@ public final class MainActivity extends Activity {
   });
  }
  long timestamp(JSONObject item){return item==null?-1L:PresentationRules.timestamp(item.optString("draw_at",""));}
+ long presentationTimestamp(JSONObject item,JSONObject payload){
+  long raw=timestamp(item);
+  if(item==null||!"federal".equals(item.optString("game")))return raw;
+  JSONArray calendar=payload==null?null:payload.optJSONArray("federal_calendar");
+  if(calendar==null||calendar.length()>31)return -1L;
+  for(int i=0;i<calendar.length();i++){
+   JSONObject slot=calendar.optJSONObject(i);if(slot==null||!"federal".equals(slot.optString("game")))continue;
+   long value=PresentationRules.federalPresentationTime(raw,timestamp(slot));
+   if(value>=0)return value;
+  }
+  return -1L;
+ }
  long[] timesFor(String key){
   long[] result={-1L,-1L,-1L};JSONArray arr=list(key);long now=System.currentTimeMillis();
   if(arr!=null)for(int i=0;i<arr.length();i++){JSONObject item=arr.optJSONObject(i);if(item==null)continue;
-   long t=timestamp(item);if(t<0)continue;
+   long t="live".equals(key)?presentationTimestamp(item,state.data):timestamp(item);if(t<0)continue;
    for(int g=0;g<3;g++)if(gameKeys[g].equals(item.optString("game"))){
     if("agenda".equals(key)){if(t>=now&&(result[g]<0||t<result[g]))result[g]=t;}
     else if(t<=now&&t>result[g]&&!item.optBoolean("archived",false))result[g]=t;
@@ -175,14 +187,15 @@ public final class MainActivity extends Activity {
   long now=System.currentTimeMillis();
   JSONArray agenda=received.data.optJSONArray("agenda");
   for(int g=0;g<3;g++){
-   if(scheduledDraw[g]>=0&&(scheduledDraw[g]+90*PresentationRules.MINUTE<=now||scheduledDraw[g]>now+10*PresentationRules.MINUTE))scheduledDraw[g]=-1L;
-   if(agenda!=null)for(int i=0;i<agenda.length();i++){
-    JSONObject item=agenda.optJSONObject(i);if(item==null||!gameKeys[g].equals(item.optString("game")))continue;
+   if(g==2||scheduledDraw[g]>=0&&(scheduledDraw[g]+90*PresentationRules.MINUTE<=now||scheduledDraw[g]>now+10*PresentationRules.MINUTE))scheduledDraw[g]=-1L;
+   JSONArray events=g==2?received.data.optJSONArray("federal_calendar"):agenda;
+   if(events!=null)for(int i=0;i<events.length();i++){
+    JSONObject item=events.optJSONObject(i);if(item==null||!gameKeys[g].equals(item.optString("game")))continue;
     long t=timestamp(item);
     if(t>=now-90*PresentationRules.MINUTE&&t<=now+10*PresentationRules.MINUTE&&t>scheduledDraw[g])scheduledDraw[g]=t;
    }
    JSONObject item=latestFor(received.data.optJSONArray("live"),g);
-   long draw=timestamp(item);
+   long draw=presentationTimestamp(item,received.data);
    if(draw>=0&&draw<=now&&item!=null&&!item.optBoolean("archived",false)&&draw!=observedDraw[g]){
     observedDraw[g]=draw;
     // Startup or reconnect must not revive an old result as a new announcement.
@@ -261,7 +274,7 @@ public final class MainActivity extends Activity {
   if(!connected())return connection+"|"+detail;
   StringBuilder s=new StringBuilder(connection);
   s.append('|').append(HistorySnapshot.temporaryOutage(state.data));
-  for(String key:new String[]{"live","history","position_checks","agenda","next","feed_status","source_health","archive_status","archive_count","history_scope","agenda_scope"})
+  for(String key:new String[]{"live","history","position_checks","agenda","federal_calendar","next","feed_status","source_health","archive_status","archive_count","history_scope","agenda_scope"})
    s.append('|').append(state.data.optString(key,""));
   return s.toString();
  }
@@ -277,7 +290,7 @@ public final class MainActivity extends Activity {
    int count=0;for(int p=0;p<(game==2?5:7);p++){String value=prize(item,p,game);if(!value.isEmpty())count++;fingerprint.append(value).append('|');}
    if(count<5)continue;
    String value=fingerprint.toString();next.put(key,value);
-   if(baselineReady&&PresentationRules.recentResult(now,draw)&&!value.equals(seenResults.get(key)))changed=true;
+   if(baselineReady&&PresentationRules.recentResult(now,presentationTimestamp(item,received.data))&&!value.equals(seenResults.get(key)))changed=true;
   }
   // First sync/reconnect establishes a baseline; unchanged or archived data never triggers sound.
   seenResults.putAll(next);if(seenResults.size()>128){seenResults.clear();seenResults.putAll(next);}

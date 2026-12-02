@@ -91,6 +91,18 @@ final class PresentationRules {
         int minute=local.getHour()*60+local.getMinute();
         return minute>=due-10 && minute<due+90;
     }
+    // Federal results identify a date at midnight, not a source publication time.
+    // Only a matching explicit official calendar slot may drive automatic presentation.
+    static long federalPresentationTime(long resultDate,long calendarSlot) {
+        if(resultDate<0||calendarSlot<0)return -1L;
+        java.time.ZoneId zone=java.time.ZoneId.of("America/Fortaleza");
+        java.time.ZonedDateTime result=java.time.Instant.ofEpochMilli(resultDate).atZone(zone);
+        java.time.ZonedDateTime slot=java.time.Instant.ofEpochMilli(calendarSlot).atZone(zone);
+        if(!result.toLocalDate().equals(slot.toLocalDate())||!result.toLocalTime().equals(java.time.LocalTime.MIDNIGHT))return -1L;
+        boolean due=(slot.getDayOfWeek()==java.time.DayOfWeek.WEDNESDAY&&slot.toLocalTime().equals(java.time.LocalTime.of(20,0)))||
+                    (slot.getDayOfWeek()==java.time.DayOfWeek.SUNDAY&&slot.toLocalTime().equals(java.time.LocalTime.of(11,0)));
+        return due?calendarSlot:-1L;
+    }
     static int editorialGame(long now,long[] scheduled,long[] verified,long[] received,int fallback) {
         int safeFallback=fallback==2?0:fallback;
         if(federalEditorialWindow(now))return scheduledGame(now,scheduled,verified,received,safeFallback);
