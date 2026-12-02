@@ -27,6 +27,9 @@ public final class MainActivity extends Activity {
  boolean autoPreview=false,previewPaused=false,soundEnabled=false,baselineReady=false;
  int soundVolume=45,lastPreviewGame=-1;
  long lastDue=-1L;
+ final long[] scheduledDraw={-1L,-1L,-1L},observedDraw={-1L,-1L,-1L},receivedAt={-1L,-1L,-1L};
+ String lastPreviewPhase="";
+ boolean internalStaticClock=false;
  SharedPreferences prefs;
  ToneGenerator tone;
  final Map<String,String> seenResults=new HashMap<>();
@@ -36,11 +39,14 @@ public final class MainActivity extends Activity {
  ConnectivityManager cm; ConnectivityManager.NetworkCallback callback;
  final Runnable poll=new Runnable(){public void run(){if(active){refresh();ui.postDelayed(this,pollDelay());}}};
  final Runnable ticker=new Runnable(){public void run(){if(active){
-  clock.setText(fortalezaClock());updateClockViews();
-  if(autoPreview&&(selected==0||previewPane!=null)&&lastPreviewGame!=previewGame())rerenderPreservingScroll();
+  if(!internalStaticClock){clock.setText(fortalezaClock());updateClockViews();}
+  if(autoPreview&&(selected==0||previewPane!=null)&&previewChanged())rerenderPreservingScroll();
   ui.postDelayed(this,1000);
  }}};
  @Override public void onCreate(Bundle b){super.onCreate(b);
+  // Only internal debug builds can suppress periodic visual changes for UI automation.
+  internalStaticClock=(getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 &&
+      getIntent().getBooleanExtra("kiara_test_static_clock",false);
   prefs=getSharedPreferences("kiara_local",MODE_PRIVATE);
   autoPreview=prefs.getBoolean("auto_preview",false);
   previewPaused=prefs.getBoolean("preview_paused",false);
@@ -63,7 +69,7 @@ public final class MainActivity extends Activity {
    @Override public void onCapabilitiesChanged(Network n,NetworkCapabilities c){ui.post(()->{if(active)refresh();});}
    @Override public void onLost(Network n){ui.post(()->{if(active)refresh();});}
   };
-  render();
+  clock.setText(fortalezaClock());render();
  }
  @Override protected void onStart(){super.onStart();active=true;epoch++;cm.registerDefaultNetworkCallback(callback);ui.post(poll);ui.post(ticker);}
  @Override protected void onStop(){active=false;epoch++;baselineReady=false;seenResults.clear();releaseTone();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
@@ -91,13 +97,13 @@ public final class MainActivity extends Activity {
     if(!hasInternet()){offline();return;}
     String previous=visualSignature();
     if(error!=null){baselineReady=false;seenResults.clear();releaseTone();}
-    else observeResults(received);
+    else {observePresentation(received);observeResults(received);}
     state=received;
     if(error!=null){connection="Serviço indisponível";detail=error+" • nova tentativa automática";}
     else{connection="Servidor online conectado";detail="Dados recebidos via HTTPS • "+received.data.optString("feed_status","consultando fontes");}
     rememberDue();
-    if(!previous.equals(visualSignature())||(autoPreview&&(selected==0||previewPane!=null)&&lastPreviewGame!=previewGame()))rerenderPreservingScroll();
-    else updateClockViews();
+    if(!previous.equals(visualSignature())||(autoPreview&&(selected==0||previewPane!=null)&&previewChanged()))rerenderPreservingScroll();
+    else if(!internalStaticClock)updateClockViews();
    });
   });
  }
@@ -130,7 +136,40 @@ public final class MainActivity extends Activity {
   if(lastDue>=now-20*PresentationRules.MINUTE&&lastDue<=now+10*PresentationRules.MINUTE)next=lastDue;
   return PresentationRules.pollDelay(now,next,latest);
  }
- int previewGame(){return autoPreview&&connected()?PresentationRules.automaticGame(System.currentTimeMillis(),timesFor("agenda"),timesFor("live"),modality):modality;}
+ void observePresentation(OnlineClient.State received){
+  long now=System.currentTimeMillis();
+  JSONArray agenda=received.data.optJSONArray("agenda");
+  for(int g=0;g<3;g++){
+   if(scheduledDraw[g]>=0&&(scheduledDraw[g]+90*PresentationRules.MINUTE<=now||scheduledDraw[g]>now+10*PresentationRules.MINUTE))scheduledDraw[g]=-1L;
+   if(agenda!=null)for(int i=0;i<agenda.length();i++){
+    JSONObject item=agenda.optJSONObject(i);if(item==null||!gameKeys[g].equals(item.optString("game")))continue;
+    long t=timestamp(item);
+    if(t>=now-90*PresentationRules.MINUTE&&t<=now+10*PresentationRules.MINUTE&&t>scheduledDraw[g])scheduledDraw[g]=t;
+   }
+   JSONObject item=latestFor(received.data.optJSONArray("live"),g);
+   long draw=timestamp(item);
+   if(draw>=0&&draw<=now&&item!=null&&!item.optBoolean("archived",false)&&draw!=observedDraw[g]){
+    observedDraw[g]=draw;
+    // Startup or reconnect must not revive an old result as a new announcement.
+    receivedAt[g]=baselineReady&&PresentationRules.recentResult(now,draw)?now:draw;
+   }
+  }
+ }
+ long[] previewSchedule(){
+  long now=System.currentTimeMillis();long[] upcoming=timesFor("agenda");long[] result=scheduledDraw.clone();
+  for(int g=0;g<3;g++){
+   if(result[g]<0||now>=result[g]+90*PresentationRules.MINUTE)result[g]=upcoming[g];
+   else if(upcoming[g]>=0&&upcoming[g]-now<=10*PresentationRules.MINUTE&&upcoming[g]>result[g])result[g]=upcoming[g];
+  }
+  return result;
+ }
+ int previewGame(){return autoPreview&&connected()?PresentationRules.scheduledGame(System.currentTimeMillis(),previewSchedule(),timesFor("live"),receivedAt,modality):modality;}
+ PresentationRules.Phase previewPhase(int game){
+  if(!connected()||previewPaused)return PresentationRules.Phase.WAITING;
+  return PresentationRules.phase(System.currentTimeMillis(),previewSchedule()[game],timesFor("live")[game],receivedAt[game]);
+ }
+ String phaseKey(int game){return autoPreview?previewPhase(game).name():"MANUAL";}
+ boolean previewChanged(){int g=previewGame();return lastPreviewGame!=g||!phaseKey(g).equals(lastPreviewPhase);}
  String countdownText(){
   if(!connected())return "Horário indisponível sem conexão";
   long target=nextTime();
@@ -190,7 +229,7 @@ public final class MainActivity extends Activity {
  void toggleAuto(){autoPreview=!autoPreview;prefs.edit().putBoolean("auto_preview",autoPreview).apply();render();}
  void togglePause(){previewPaused=!previewPaused;if(previewPaused)releaseTone();prefs.edit().putBoolean("preview_paused",previewPaused).apply();render();}
  void presentationControls(LinearLayout l){
-  sub(l,autoPreview?"Prévia automática: próxima modalidade em até 10 min; alternância por minuto entre resultados disponíveis.":"Prévia manual: acompanha a modalidade escolhida nas abas.");
+  sub(l,autoPreview?"Prévia automática: entra na janela 10 min antes do horário de referência, exibe resultado por até 20 min após a observação válida e volta à espera. Alterna modalidades ativas por minuto.":"Prévia manual: acompanha a modalidade escolhida nas abas.");
   action(l,autoPreview?"Modo automático · ativado":"Modo automático · desativado",this::toggleAuto);
   action(l,previewPaused?"Retomar prévia":"Pausar prévia",this::togglePause);
   sub(l,"A pausa é apenas neste aparelho; não controla o OBS nem uma transmissão externa.");
@@ -273,9 +312,11 @@ public final class MainActivity extends Activity {
   TextView brand=text("PALPITES HOJE DA",11,Color.WHITE,true);brand.setGravity(Gravity.CENTER);frame.addView(brand);
   TextView name=text("✦  KIARA  ✦",30,GOLD,true);name.setGravity(Gravity.CENTER);frame.addView(name);
   TextView band=text("RESULTADOS DAS LOTERIAS",12,INK,true);band.setGravity(Gravity.CENTER);band.setPadding(dp(6),dp(8),dp(6),dp(8));band.setBackground(box(GOLD,GOLD,7));frame.addView(band);
-  int game=previewGame();lastPreviewGame=game;
-  JSONObject item=previewPaused?null:latestFor(list("live"),game);
-  TextView heading=text(previewPaused?"PRÉVIA PAUSADA":item==null?"AGUARDANDO RESULTADOS":item.optString("label",games[game]),17,Color.WHITE,true);heading.setGravity(Gravity.CENTER);heading.setPadding(0,dp(14),0,dp(10));frame.addView(heading);
+  int game=previewGame();lastPreviewGame=game;lastPreviewPhase=phaseKey(game);
+  PresentationRules.Phase phase=previewPhase(game);
+  JSONObject item=previewPaused||(autoPreview&&phase!=PresentationRules.Phase.RESULT)?null:latestFor(list("live"),game);
+  String waitingHeading=autoPreview&&phase==PresentationRules.Phase.DELAYED?"RESULTADO ATRASADO":autoPreview&&phase==PresentationRules.Phase.PENDING?"RESULTADOS · AGUARDANDO PUBLICAÇÃO":"AGUARDANDO RESULTADOS";
+  TextView heading=text(previewPaused?"PRÉVIA PAUSADA":item==null?waitingHeading:item.optString("label",games[game]),17,Color.WHITE,true);heading.setGravity(Gravity.CENTER);heading.setPadding(0,dp(14),0,dp(10));frame.addView(heading);
   TextView source=text(previewPaused?"Pausa local de segurança":item==null?(connected()?games[game]+" • Nenhuma extração verificada":"Conexão indisponível"):games[game]+" • "+item.optString("date","")+" • Resultado recebido",12,0xfff3cbe5,false);source.setGravity(Gravity.CENTER);frame.addView(source);
   addCountdown(frame,GOLD);
   LinearLayout scene=new LinearLayout(this);scene.setGravity(Gravity.CENTER_VERTICAL);
