@@ -8,6 +8,7 @@ import android.os.Looper;
 import android.view.Surface;
 import android.view.TextureView;
 import android.graphics.SurfaceTexture;
+import android.graphics.Matrix;
 import android.widget.FrameLayout;
 import android.view.Gravity;
 import android.util.Log;
@@ -20,6 +21,7 @@ final class TransitionClip extends FrameLayout implements TextureView.SurfaceTex
     private MediaPlayer player;
     private Surface surface;
     private boolean ended;
+    private int videoWidth,videoHeight;
     private final Runnable timeout=this::finish;
     TransitionClip(Context context,String path){
         super(context);this.path=path;
@@ -36,13 +38,21 @@ final class TransitionClip extends FrameLayout implements TextureView.SurfaceTex
         try(AssetFileDescriptor fd=getContext().getAssets().openFd(path)){
             surface=new Surface(t);MediaPlayer p=new MediaPlayer();player=p;
             p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());p.setSurface(surface);p.setVolume(0f,0f);
-            p.setOnPreparedListener(m->{if(player!=m||ended)return;try{m.start();}catch(RuntimeException e){finish();}});
+            p.setOnVideoSizeChangedListener((m,w,h)->{if(player==m){videoWidth=w;videoHeight=h;fit();}});
+            p.setOnPreparedListener(m->{if(player!=m||ended)return;try{videoWidth=m.getVideoWidth();videoHeight=m.getVideoHeight();fit();m.start();}catch(RuntimeException e){finish();}});
             p.setOnInfoListener((m,what,extra)->{if(player==m&&!ended&&what==MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START){texture.setAlpha(1f);Log.i("KIARA_TRANSITION","clip_started");}return false;});
             p.setOnCompletionListener(m->{if(player==m)finish();});
             p.setOnErrorListener((m,w,e)->{finish();return true;});p.prepareAsync();
         }catch(Exception e){finish();}
     }
-    @Override public void onSurfaceTextureSizeChanged(SurfaceTexture t,int w,int h){}
+    private void fit(){
+        int w=texture.getWidth(),h=texture.getHeight();
+        if(w<=0||h<=0||videoWidth<=0||videoHeight<=0)return;
+        float scale=Math.min((float)w/videoWidth,(float)h/videoHeight);
+        Matrix matrix=new Matrix();matrix.setScale(videoWidth*scale/w,videoHeight*scale/h,w/2f,h/2f);
+        texture.setTransform(matrix);
+    }
+    @Override public void onSurfaceTextureSizeChanged(SurfaceTexture t,int w,int h){fit();}
     @Override public void onSurfaceTextureUpdated(SurfaceTexture t){}
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture t){finish();return true;}
     void finish(){
