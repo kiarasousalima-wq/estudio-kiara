@@ -9,7 +9,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Atomic replacement of one historical snapshot, never merged into current results.
- * No new source requests. A server response that revokes or lacks data supersedes a saved copy.
+ * No new source requests. A fresh validated response, including an empty history,
+ * supersedes a saved copy. An explicit temporary collection outage is not a withdrawal.
  */
 final class HistorySnapshot {
     private static final String KEY="history_snapshot_v1";
@@ -52,12 +53,31 @@ final class HistorySnapshot {
             if(status.trim().isEmpty()||row.optBoolean("withdrawn",false))throw new IllegalArgumentException("status");
         }
     }
-    void replace(JSONObject payload,long now){
+    static boolean temporaryOutage(JSONObject payload){
+        if(payload==null||!payload.has("checked_at")||!payload.isNull("checked_at"))return false;
+        String status=payload.optString("feed_status","");
+        JSONArray history=payload.optJSONArray("history"),live=payload.optJSONArray("live");
+        JSONArray withdrawals=payload.optJSONArray("withdrawals");
+        return ("consultando".equals(status)||"coleta indisponível".equals(status)||"coleta desatualizada".equals(status))
+            &&history!=null&&history.length()==0&&live!=null&&live.length()==0
+            &&(!payload.has("withdrawals")||(withdrawals!=null&&withdrawals.length()==0));
+    }
+    static JSONArray currentHistory(JSONObject payload,long now){
+        if(payload==null)return null;
         try{
             long checked=PresentationRules.timestamp(payload.optString("checked_at",""));
-            if(!SnapshotRules.validAge(now,checked))throw new IllegalArgumentException("unavailable");
+            if(!SnapshotRules.validAge(now,checked))return null;
             JSONArray history=payload.getJSONArray("history");
             validate(history,now,checked);
+            return history;
+        }catch(Exception e){return null;}
+    }
+    void replace(JSONObject payload,long now){
+        if(temporaryOutage(payload)){read(now);return;}
+        try{
+            long checked=PresentationRules.timestamp(payload.optString("checked_at",""));
+            JSONArray history=currentHistory(payload,now);
+            if(history==null)throw new IllegalArgumentException("unavailable");
             String value=new JSONObject().put("schema",1).put("checked",checked).put("history",history).toString();
             parse(value,now);
             if(!value.equals(prefs.getString(KEY,null)))prefs.edit().putString(KEY,value).apply();
