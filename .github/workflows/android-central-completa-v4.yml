@@ -1,0 +1,87 @@
+name: Kiara Android 1.2 - build e homologação interna
+on:
+  pull_request:
+    branches: [android/interface-pc]
+    paths: ['android-app/app/**', 'android-app/tests/**', '.github/workflows/android-central-completa-v4.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Verificar regras nativas sem simulador
+        run: |
+          mkdir -p "$RUNNER_TEMP/kiara-tests"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/kiara-tests" android-app/app/src/main/java/br/com/kiara/online/PresentationRules.java android-app/tests/PresentationRulesTest.java
+          java -cp "$RUNNER_TEMP/kiara-tests" br.com.kiara.online.PresentationRulesTest
+      - name: Preparar apenas midias sinteticas internas
+        run: |
+          mkdir -p android-app/app/src/main/assets/kiara
+          cp android-app/media/fixtures/*.mp4 android-app/app/src/main/assets/kiara/
+          cd android-app/app/src/main/assets/kiara
+          echo "67a607dca93a93e50897d7088626396c17aedab280e213085e74645b26596088  espera.mp4" | sha256sum -c -
+          echo "f43e5c209f33915f2a10443825a4ccef79e9b31b0de47df8c6eacef5c5413ceb  resultados.mp4" | sha256sum -c -
+      - name: Compilar e validar release
+        run: gradle -p android-app --no-daemon :app:assembleRelease :app:assembleDebug :app:lintRelease
+      - name: Verificar pacote, identidade e versão
+        run: |
+          mkdir -p release-internal
+          cp android-app/app/build/outputs/apk/release/app-release-unsigned.apk release-internal/
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging release-internal/app-release-unsigned.apk | tee release-internal/badging.txt
+          grep -q "name='br.com.kiara.online' versionCode='4' versionName='1.2-central'" release-internal/badging.txt
+          if grep -q 'application-debuggable' release-internal/badging.txt; then exit 1; fi
+          (cd release-internal && sha256sum app-release-unsigned.apk > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android-app/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_V4_UNSIGNED_PRIVATE_ASSEMBLY
+          path: release-internal/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_V4_EMULATOR_INTERNAL
+          path: android-app/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: KIARA_V4_EMULATOR_INTERNAL
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: python3 android-app/tests/emulator_smoke.py apk/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KIARA_V4_SMOKE_REPORT
+          path: android-smoke/
+          if-no-files-found: warn
