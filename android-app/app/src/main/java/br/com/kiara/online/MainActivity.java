@@ -43,6 +43,12 @@ public final class MainActivity extends Activity {
  ToneGenerator tone;
  KiaraLocalMedia localMedia;
  boolean musicEnabled=false;
+ boolean transitionsEnabled=false;
+ final TransitionRules transitionRules=new TransitionRules();
+ TransitionRules.Scene lastTransitionScene;
+ TransitionRules.Action nextTransition=TransitionRules.Action.NONE;
+ TransitionClip activeClip;
+ Dialog clipDialog;
  int musicVolume=25;
  final Map<String,String> seenResults=new HashMap<>();
  final String COUNTDOWN_TAG="kiara_countdown",UPDATED_TAG="kiara_checked_at";
@@ -52,7 +58,7 @@ public final class MainActivity extends Activity {
  final Runnable poll=new Runnable(){public void run(){if(active){refresh();ui.postDelayed(this,pollDelay());}}};
  final Runnable ticker=new Runnable(){public void run(){if(active){
   if(!internalStaticClock){clock.setText(fortalezaClock());updateClockViews();}
-  if(autoPreview&&(selected==0||previewPane!=null)&&previewChanged())rerenderPreservingScroll();
+  if(autoPreview&&(selected==0||previewPane!=null)&&(previewChanged()||transitionScene()!=lastTransitionScene))rerenderPreservingScroll();
   ui.postDelayed(this,1000);
  }}};
  @Override public void onCreate(Bundle b){super.onCreate(b);
@@ -65,6 +71,7 @@ public final class MainActivity extends Activity {
   soundEnabled=prefs.getBoolean("sound_enabled",false);
   soundVolume=Math.max(0,Math.min(100,prefs.getInt("sound_volume",45)));
   musicEnabled=prefs.getBoolean("music_enabled",false);
+  transitionsEnabled=prefs.getBoolean("transitions_enabled",false);
   musicVolume=Math.max(0,Math.min(100,prefs.getInt("music_volume",25)));
   localMedia=new KiaraLocalMedia(this);
   root=column();root.setBackgroundColor(BG);setContentView(root);
@@ -87,8 +94,8 @@ public final class MainActivity extends Activity {
   clock.setText(fortalezaClock());render();
  }
  @Override protected void onStart(){super.onStart();active=true;epoch++;cm.registerDefaultNetworkCallback(callback);ui.post(poll);ui.post(ticker);syncMusic();}
- @Override protected void onStop(){active=false;epoch++;baselineReady=false;seenResults.clear();stopLocalAudio();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
- @Override protected void onDestroy(){stopLocalAudio();if(previewDialog!=null)previewDialog.dismiss();worker.shutdownNow();super.onDestroy();}
+ @Override protected void onStop(){active=false;epoch++;baselineReady=false;seenResults.clear();stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();ui.removeCallbacks(poll);ui.removeCallbacks(ticker);cm.unregisterNetworkCallback(callback);super.onStop();}
+ @Override protected void onDestroy(){stopLocalAudio();cancelTransitions();if(clipDialog!=null)clipDialog.dismiss();if(previewDialog!=null)previewDialog.dismiss();worker.shutdownNow();super.onDestroy();}
  boolean hasInternet(){
   Network n=cm.getActiveNetwork();
   NetworkCapabilities c=n==null?null:cm.getNetworkCapabilities(n);
@@ -250,8 +257,8 @@ public final class MainActivity extends Activity {
    ui.postDelayed(()->{if(tone==local)releaseTone();},350);
   }catch(RuntimeException ignored){releaseTone();}
  }
- void toggleAuto(){autoPreview=!autoPreview;prefs.edit().putBoolean("auto_preview",autoPreview).apply();render();}
- void togglePause(){previewPaused=!previewPaused;if(previewPaused)stopLocalAudio();else syncMusic();prefs.edit().putBoolean("preview_paused",previewPaused).apply();render();}
+ void toggleAuto(){cancelTransitions();autoPreview=!autoPreview;prefs.edit().putBoolean("auto_preview",autoPreview).apply();render();}
+ void togglePause(){cancelTransitions();previewPaused=!previewPaused;if(previewPaused)stopLocalAudio();else syncMusic();prefs.edit().putBoolean("preview_paused",previewPaused).apply();render();}
  void presentationControls(LinearLayout l){
   sub(l,autoPreview?"Prévia automática: entra na janela 10 min antes do horário de referência, exibe resultado por até 20 min após a observação válida e volta à espera. Alterna modalidades ativas por minuto.":"Prévia manual: acompanha a modalidade escolhida nas abas.");
   action(l,autoPreview?"Modo automático · ativado":"Modo automático · desativado",this::toggleAuto);
@@ -379,12 +386,66 @@ public final class MainActivity extends Activity {
   TextView footer=text(connected()?"●  CONSULTA ONLINE":"○  AGUARDANDO CONEXÃO",11,GOLD,true);footer.setGravity(Gravity.CENTER);footer.setPadding(0,dp(14),0,0);frame.addView(footer);
   return frame;
  }
+ TransitionRules.Scene transitionScene(){
+  int activeGames=0,confirmed=0,countdown=0;long now=System.currentTimeMillis();
+  long[] schedule=previewSchedule();
+  for(int i=0;i<3;i++){
+   PresentationRules.Phase phase=previewPhase(i);
+   if(phase==PresentationRules.Phase.WAITING)continue;
+   activeGames++;
+   if(phase==PresentationRules.Phase.RESULT)confirmed++;
+   if(phase==PresentationRules.Phase.PENDING&&schedule[i]>now)countdown++;
+  }
+  if(activeGames==0)return TransitionRules.Scene.WAITING;
+  if(confirmed==activeGames)return TransitionRules.Scene.CONFIRMED;
+  if(countdown==activeGames)return TransitionRules.Scene.COUNTDOWN;
+  return TransitionRules.Scene.ACTIVE;
+ }
+ boolean transitionAllowed(){return active&&connected()&&autoPreview&&!previewPaused&&transitionsEnabled&&(selected==0||previewPane!=null)&&clipDialog==null;}
+ void cancelTransitions(){
+  transitionRules.step(false,null);lastTransitionScene=null;nextTransition=TransitionRules.Action.NONE;
+  if(activeClip!=null){activeClip.finish();activeClip=null;}
+ }
+ void updateTransitions(){
+  if(activeClip!=null){activeClip.finish();activeClip=null;transitionRules.finished();}
+  lastTransitionScene=transitionScene();
+  nextTransition=transitionRules.step(transitionAllowed(),lastTransitionScene);
+ }
+ View wrappedStage(boolean allowClip){
+  FrameLayout frame=new FrameLayout(this);
+  frame.addView(stage(),new FrameLayout.LayoutParams(-1,-2));
+  if(allowClip&&(nextTransition==TransitionRules.Action.OPENING||nextTransition==TransitionRules.Action.CLOSING)){
+   String path=nextTransition==TransitionRules.Action.OPENING?"kiara/vinhetas/abertura.mp4":"kiara/vinhetas/encerramento.mp4";
+   activeClip=new TransitionClip(this,path);frame.addView(activeClip,new FrameLayout.LayoutParams(-1,-1));
+   nextTransition=TransitionRules.Action.NONE;
+  }
+  return frame;
+ }
+ void previewClip(String filename){
+  if(clipDialog!=null||!active||previewPaused)return;
+  cancelTransitions();Dialog d=new Dialog(this);clipDialog=d;
+  LinearLayout wrap=column();wrap.setPadding(dp(12),dp(12),dp(12),dp(12));wrap.setBackgroundColor(BG);
+  wrap.addView(text("Vinheta de ensaio · reprodução silenciosa",14,INK,true));
+  TransitionClip clip=new TransitionClip(this,"kiara/vinhetas/"+filename);
+  wrap.addView(clip,new LinearLayout.LayoutParams(-1,dp(220)));
+  action(wrap,"Fechar vinheta",d::dismiss);
+  d.setOnDismissListener(v->{clip.finish();clipDialog=null;cancelTransitions();});
+  d.setContentView(wrap);d.show();
+ }
+ void transitionControls(){
+  LinearLayout p=card("Vinhetas recuperadas","Abertura e encerramento originais de ensaio do PC. Não são a arte final aprovada.");
+  Switch sw=new Switch(this);sw.setText("Vinhetas automáticas na prévia");sw.setChecked(transitionsEnabled);p.addView(sw);
+  sw.setOnCheckedChangeListener((v,on)->{transitionsEnabled=on;prefs.edit().putBoolean("transitions_enabled",on).apply();cancelTransitions();});
+  action(p,"Ver abertura de ensaio",()->previewClip("abertura.mp4"));
+  action(p,"Ver encerramento de ensaio",()->previewClip("encerramento.mp4"));
+  sub(p,"Desativadas por padrão; não iniciam transmissão. Interrompidas por dados novos, perda de conexão ou pausa.");
+ }
  void fullPreview(){
   if(previewDialog!=null&&previewDialog.isShowing())return;
   Dialog d=new Dialog(this);previewDialog=d;LinearLayout wrap=column();wrap.setPadding(dp(12),dp(12),dp(12),dp(12));wrap.setBackgroundColor(BG);
-  ScrollView pane=new ScrollView(this);previewPane=pane;pane.addView(stage());wrap.addView(pane,new LinearLayout.LayoutParams(-1,0,1));
+  ScrollView pane=new ScrollView(this);previewPane=pane;pane.addView(wrappedStage(false));wrap.addView(pane,new LinearLayout.LayoutParams(-1,0,1));
   action(wrap,"Fechar prévia",d::dismiss);
-  d.setOnDismissListener(v->{previewPane=null;previewDialog=null;});
+  d.setOnDismissListener(v->{cancelTransitions();previewPane=null;previewDialog=null;});
   d.setContentView(wrap);d.show();Window w=d.getWindow();if(w!=null)w.setLayout(-1,-1);
  }
  void liveResults(){
@@ -437,7 +498,8 @@ public final class MainActivity extends Activity {
  }
  void render(){
   if(content==null)return;
-  if(previewPane!=null){previewPane.removeAllViews();previewPane.addView(stage());}
+  updateTransitions();
+  if(previewPane!=null){previewPane.removeAllViews();previewPane.addView(wrappedStage(true));}
   status.setText(connection);status.setTextColor(connected()?0xff127953:INK);
   status.setBackground(box(connected()?0xffe1f5e9:0xfff9dcf3,connected()?0xffa6c9b1:LINE,12));
   for(int i=0;i<nav.getChildCount();i++){TextView t=(TextView)nav.getChildAt(i);t.setTextColor(i==selected?Color.WHITE:INK);t.setBackground(box(i==selected?PINK:PANEL,i==selected?PINK:PANEL,10));}
@@ -445,7 +507,7 @@ public final class MainActivity extends Activity {
   switch(selected){
    case 0:
     title("CENTRAL DE TRANSMISSÃO","Kiara ao vivo");
-    LinearLayout preview=card("Prévia da transmissão","");preview.addView(stage());
+    LinearLayout preview=card("Prévia da transmissão","");preview.addView(wrappedStage(previewPane==null));
     sub(preview,"Personagem Kiara • vídeo original incorporado");
     action(preview,"Abrir prévia em tela cheia",this::fullPreview);
     presentationControls(card("Controle da prévia",""));
@@ -462,6 +524,7 @@ public final class MainActivity extends Activity {
     action(card("Conexão",detail),"Atualizar agora",()->refresh());
     card("Visual","Identidade do painel PC. Vídeos originais incorporados; reprodução silenciosa e automática.");
     audioControls();
+    transitionControls();
     presentationControls(card("Controle da prévia",""));
     card("Captura ao vivo","Consulta de resultados verificados. Reconhecimento de anúncios e controle externo de OBS não estão integrados.");
     sourcesPanel();
