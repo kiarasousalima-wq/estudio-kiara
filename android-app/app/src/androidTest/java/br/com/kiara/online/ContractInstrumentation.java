@@ -79,6 +79,30 @@ public final class ContractInstrumentation extends Instrumentation {
             check(rejected(snapshot(NOW+1,historical(7))),"future copy denied");
             JSONObject withdrawn=historical(7).put("withdrawn",true);
             check(rejected(snapshot(NOW,withdrawn)),"withdrawn archive denied");
+            // Real preferences, isolated instrumentation installation. No feed requests.
+            HistorySnapshot copy=new HistorySnapshot(getTargetContext());
+            copy.clear();
+            JSONObject validHistory=new JSONObject().put("checked_at",CHECKED).put("history",new JSONArray().put(historical(7)));
+            copy.replace(validHistory,NOW);
+            check(copy.read(NOW)!=null&&copy.read(NOW).rows.length()==1,"known good copy saved");
+            for(String status:new String[]{"consultando","coleta indisponível","coleta desatualizada"}){
+                JSONObject unavailable=new JSONObject().put("checked_at",JSONObject.NULL).put("feed_status",status).put("live",new JSONArray()).put("history",new JSONArray());
+                check(HistorySnapshot.temporaryOutage(unavailable),"known temporary outage "+status);
+                copy.replace(unavailable,NOW);
+                check(copy.read(NOW)!=null&&copy.read(NOW).rows.length()==1,"copy retained during "+status);
+                check(HistorySnapshot.currentHistory(unavailable,NOW)==null,"outage not current history");
+            }
+            JSONObject genuineEmpty=new JSONObject().put("checked_at",CHECKED).put("history",new JSONArray()).put("live",new JSONArray()).put("feed_status","sem resultados verificados");
+            copy.replace(genuineEmpty,NOW);
+            check(copy.read(NOW)!=null&&copy.read(NOW).rows.length()==0,"fresh empty response replaces old copy");
+            copy.replace(validHistory,NOW);
+            JSONObject contradictory=new JSONObject().put("checked_at",JSONObject.NULL).put("feed_status","coleta indisponível").put("live",new JSONArray()).put("history",new JSONArray()).put("withdrawals",new JSONArray().put(new JSONArray().put("rio").put(DRAW)));
+            check(!HistorySnapshot.temporaryOutage(contradictory),"withdrawal never treated as harmless outage");
+            copy.replace(contradictory,NOW);
+            check(copy.read(NOW)==null,"contradictory payload clears copy");
+            copy.replace(validHistory,NOW);
+            check(copy.read(NOW+SnapshotRules.MAX_AGE+1)==null,"retention still bounded");
+            copy.clear();
             out.putString("stream","KIARA_CONTRACTS_PASS "+count+"\n");
             finish(Activity.RESULT_OK,out);
         }catch(Throwable e){
