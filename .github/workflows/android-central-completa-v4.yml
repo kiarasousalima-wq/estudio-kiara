@@ -31,6 +31,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          # PR caches are scoped to the merge ref. Save only for branches owned by this repository.
+          cache-read-only: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
@@ -82,13 +84,17 @@ jobs:
           cp android-app/app/src/main/assets/kiara/resultados.mp4 android-app/app/src/main/assets/kiara/vinhetas/encerramento.mp4
       - name: Compilar e validar release
         run: |
-          # First attempt retains the pinned toolchain; retry dependency resolution only on a transient missing-artifact failure.
+          # Keep the pinned toolchain and already downloaded artifacts. Never refresh
+          # all dependencies in response to a server rate limit.
           set -o pipefail
-          if gradle -p android-app --no-daemon :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease 2>&1 | tee "$RUNNER_TEMP/kiara-gradle.log"; then
+          tasks=(:app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease)
+          if gradle -p android-app --no-daemon --max-workers=2 "${tasks[@]}" 2>&1 | tee "$RUNNER_TEMP/kiara-gradle.log"; then
             exit 0
           fi
-          if grep -Eq 'Could not (find|resolve|GET|HEAD|download) |status code (429|50[234])' "$RUNNER_TEMP/kiara-gradle.log"; then
-            gradle -p android-app --no-daemon --refresh-dependencies :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease
+          if grep -Eq 'status code (429|50[234])' "$RUNNER_TEMP/kiara-gradle.log"; then
+            echo "Temporary repository throttling; retaining downloaded dependencies."
+            sleep 45
+            gradle -p android-app --no-daemon --max-workers=2 "${tasks[@]}"
           else
             exit 1
           fi
