@@ -74,15 +74,39 @@ class NativeBackend:
             # separate observable operations. Never start streaming here.
             with self.c.lock:
                 if self.revision()!=expected:return "stale"
-                try:
-                    status=self.s.obs.connect()
-                except RuntimeError as exc:
-                    message=str(exc)
-                    if "Informe a senha" in message or "recusou a senha" in message:
-                        return "senha_necessaria"
-                    if "habilite o servidor WebSocket" in message or "tempo de resposta" in message:
-                        return "websocket_indisponivel"
-                    return "falha_conexao"
+                obs=self.s.obs
+                # An explicit, authorized mobile reconnect may resume a local
+                # connection that was manually disconnected. The session password
+                # is cleared on disconnect; try the R2 local settings immediately
+                # rather than returning a false failure until the next auto tick.
+                with obs._lock:
+                    previous=obs.config.copy()
+                    password=obs._password
+                    try:
+                        status=obs.connect()
+                    except RuntimeError as first:
+                        error=first
+                        auto=getattr(self.s,"obs_auto",None)
+                        if auto is not None:
+                            try:
+                                settings=auto.settings()
+                            except (ValueError,OSError):
+                                settings=None
+                            if settings is not None:
+                                try:
+                                    status=obs.connect(settings)
+                                except (RuntimeError,ValueError) as retry:
+                                    error=retry
+                                    obs.configure({**previous,"password":password})
+                                else:
+                                    error=None
+                        if error is not None:
+                            message=str(error)
+                            if "Informe a senha" in message or "recusou a senha" in message:
+                                return "senha_necessaria"
+                            if "habilite o servidor WebSocket" in message or "tempo de resposta" in message:
+                                return "websocket_indisponivel"
+                            return "falha_conexao"
                 return "conectado" if status.get("connected") is True else "falha_conexao"
         with self.c.lock:
             if self.revision()!=expected:return "stale"
