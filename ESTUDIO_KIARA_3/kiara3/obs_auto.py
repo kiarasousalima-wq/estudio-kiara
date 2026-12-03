@@ -36,6 +36,37 @@ class AutoOBS:
                 self.set_state("aguardando","OBS ainda indisponível; nova tentativa automática.")
             self.s.stop_event.wait(6 if self.state["phase"]=="conectado" else 12)
 
+    def prepare_r2(self,obs,c):
+        from .obs_four import SCENES,prepare_four,apply_map
+        mapping=obs.config["scene_map"]
+        if self.state["source"]=="pronta" and mapping==SCENES:
+            self.set_state("conectado","OBS conectado; quatro cenas Kiara preparadas.","pronta")
+            return
+        if self.prepare_attempted:
+            return
+        if c.snapshot()[1] is not None:
+            self.set_state("conectado","Controle manual ativo. Use Preparar quatro cenas.","revisar")
+            return
+        if len(set(v for v in mapping.values() if v))>1 and mapping!=SCENES:
+            self.set_state("conectado","Mapa personalizado detectado. Use Preparar quatro cenas para substituir.","revisar")
+            return
+        try:
+            idle(obs.request)
+        except Exception:
+            self.set_state("conectado","Pare as saídas OBS para preparar as quatro cenas.","aguardando")
+            return
+        self.prepare_attempted=True
+        ws=None
+        try:
+            ws=obs._connect()
+            out=prepare_four(lambda n,d=None:obs._exchange(ws,n,d),self.s.server_port)
+            apply_map(self.s,out)
+            self.set_state("conectado","Quatro cenas Kiara verificadas; emergência e publicação preservadas.","pronta")
+        except Exception:
+            self.set_state("conectado","Preparação das quatro cenas não confirmada. Confira nomes e fontes; use Preparar quatro cenas.","revisar")
+        finally:
+            obs._close(ws)
+
     def tick(self):
         obs=self.s.obs
         c=self.s.obs_coordinator
@@ -62,7 +93,9 @@ class AutoOBS:
             if result.get("connected"):
                 self.launch_attempted=True
                 self.set_state("conectado","Conexão WebSocket confirmada.")
-                if self.state["source"]=="pronta":
+                if getattr(self.s,"release_identity",None):
+                    self.prepare_r2(obs,c)
+                elif self.state["source"]=="pronta":
                     self.set_state("conectado","OBS conectado; fonte Kiara preparada.","pronta")
                 elif c.snapshot()[1] is not None or any(obs.config["scene_map"].values()):
                     self.set_state("conectado","Conexão confirmada; configuração de cenas preservada.","preservada")
