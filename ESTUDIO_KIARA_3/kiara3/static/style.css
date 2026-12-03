@@ -175,3 +175,7 @@ body:not(.studio-body) .deck-metrics div{background:#650042;border-color:#f5a2cf
 #capture-panel{margin-top:18px}#capture-panel label{display:block;margin:12px 0}#capture-panel input[type=checkbox]{width:auto;min-height:auto;margin-right:8px}#capture-panel fieldset{border:1px solid #ffd777;border-radius:12px;padding:12px;display:flex;gap:12px;flex-wrap:wrap}#capture-panel fieldset label{flex:1;min-width:90px}#capture-panel button{padding:12px 18px;border-radius:10px;border:1px solid #ffe49b;background:linear-gradient(#ffe698,#ffbe3f);color:#580035;font-weight:800;margin:5px}#capture-panel [role=status]{background:#870458;padding:10px;border-radius:9px;line-height:1.4}
 
 #capture-panel [hidden]{display:none!important}
+
+/* Waiting uses the same existing studio palette; artwork comes from private assets. */
+.studio-last-confirmed{display:flex;align-items:center;justify-content:center;gap:2vw;width:88%;min-height:0;max-height:72%;padding:1vw;border:2px solid #ffe895;border-radius:1.2vw;background:linear-gradient(145deg,#bd0779,#61033e);box-shadow:0 0 14px #ffdb63}
+.studio-last-confirmed>div{display:flex;flex-direction:column;align-items:center;min-width:0;gap:.35vw}.studio-last-confirmed strong{font-size:1.5vw;color:#fff388}.studio-last-confirmed span{font-size:1.25vw;overflow-wrap:anywhere}.studio-last-confirmed b{font-size:5.5vw;line-height:1.05;color:#ffdf67}.studio-last-confirmed img{width:14vw;height:14vw;max-height:100%;object-fit:contain}

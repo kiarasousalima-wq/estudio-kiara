@@ -1,0 +1,19 @@
+const {readFileSync}=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const els={};const context={Intl,Date,console,setInterval(){},fetch(){return new Promise(()=>{})},document:{getElementById(id){return els[id]??={textContent:'',innerHTML:'',querySelector(){return null}}}}};vm.createContext(context);vm.runInContext(readFileSync('kiara3/static/live.js','utf8'),context);
+const now='2026-11-28T10:00:00-03:00';
+const event=(game,draw_at,number,extra={})=>({game,draw_at,label:'Extração',display:'resultado',verification:{status:'confirmado_automatico',prizes:[number]},publication:{action:'publicado'},...extra});
+const rio=event('rio','2026-11-28T09:20:00-03:00','1253'),look=event('look','2026-11-28T09:50:00-03:00','2264'),fed=event('federal','2026-11-27T20:00:00-03:00','012345');
+function state(over={}){return {now,screen_mode:'auto',publishing:true,focus_game:'auto',events:[],historical_results:[rio,look,fed],external_rankings:{},top5:{},presentation:{phase:'espera',events:[],next:null},...over}}
+function show(s){context.render(s);return els['live-content'].innerHTML}
+let n=0;function check(name,fn){fn();n++;console.log('PASS',name)}
+check('auto espera mostra último resultado e animal',()=>{let h=show(state());assert.match(h,/ÚLTIMO RESULTADO CONFIRMADO/);assert.match(h,/>2264</);assert.match(h,/assets\/leao.png/);assert.doesNotMatch(h,/>1253</)});
+check('sem publicação ou espera manual não exibe histórico',()=>{assert.doesNotMatch(show(state({publishing:false})),/ÚLTIMO RESULTADO CONFIRMADO/);assert.doesNotMatch(show(state({screen_mode:'waiting'})),/ÚLTIMO RESULTADO CONFIRMADO/)});
+check('emergência prevalece',()=>assert.doesNotMatch(show(state({hold:true,presentation:{phase:'emergencia',events:[]}})),/2264/));
+check('bloqueia futuro e retirada',()=>{const future=event('look','2026-11-28T11:00:00-03:00','9999');const withdrawn={...look,publication:{action:'retirado'}};let h=show(state({historical_results:[rio,future,withdrawn]}));assert.match(h,/>1253</);assert.doesNotMatch(h,/9999|2264/)});
+check('sem histórico válido mantém espera',()=>assert.match(show(state({historical_results:[]})),/LIVE EM INSTANTES/));
+check('Federal + Look ativos, alternância TOP3 por minuto',()=>{const active={...fed,draw_at:now,display:'aguardando'};const data={status:'externo',items:Array.from({length:5},(_,i)=>({group:i+1,name:'Animal '+i,days:5-i}))};for(const [minute,rank] of [[now,'LOOK'],['2026-11-28T10:01:00-03:00','FEDERAL']]){let h=show(state({now:minute,presentation:{phase:'resultados',events:[active]},external_rankings:{look:data,federal:data}}));assert.match(h,/Resultado FEDERAL/);assert.match(h,/Resultado LOOK/);assert.match(h,/TOP 3/);assert.match(h,new RegExp('studio-ranking-game">'+rank));assert.equal((h.match(/class="studio-ranking-row"/g)||[]).length,3)}});
+check('Federal histórico não altera dia comum',()=>{let h=show(state({screen_mode:'results'}));assert.match(h,/Resultado RIO/);assert.match(h,/Resultado LOOK/);assert.doesNotMatch(h,/Resultado FEDERAL/);assert.match(h,/TOP 5/)});
+check('foco manual continua prioritário',()=>{let h=show(state({screen_mode:'results',focus_game:'rio'}));assert.match(h,/Resultado RIO/);assert.doesNotMatch(h,/Resultado LOOK|Resultado FEDERAL/)});
+check('resultado ativo não alterna com resultado antigo',()=>{const current={...rio,draw_at:now,verification:{status:'confirmado_automatico',prizes:['9870']}};let h=show(state({now:'2026-11-28T10:00:15-03:00',presentation:{phase:'resultados',events:[current]}}));assert.match(h,/>9870</);assert.doesNotMatch(h.split("<aside class=\"studio-ranking\">")[0],/>1253</)});
+check('ranking desatualizado não vira atual',()=>{const h=context.rankingPanel('federal',{status:'desatualizado',items:[],last_valid:{items:[{group:1,name:'TESTE',days:5}]}},3);assert.match(h,/DADOS INDISPONÍVEIS/);assert.doesNotMatch(h,/TESTE/)});
+console.log(n+' novos cenários passaram');
