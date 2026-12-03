@@ -140,6 +140,9 @@ class KiaraServer(ThreadingHTTPServer):
                 if not self.obs._enabled:
                     last_phase = None
                     self.obs_sync_status = {"status": "desconectado"}
+                elif getattr(self,"release_identity",None) and (not managed or self.obs_auto.snapshot()["source"]!="pronta"):
+                    last_phase=None
+                    self.obs_sync_status={"status":"revisar","detail":"Quatro cenas ainda não verificadas. Prepare o OBS antes de retomar."}
                 elif manual is not None:
                     last_phase = None
                 elif not any(scene_map.values()):
