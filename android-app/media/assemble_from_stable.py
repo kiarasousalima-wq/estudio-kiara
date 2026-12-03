@@ -47,7 +47,7 @@ def main():
     a = p.parse_args()
     require(not a.output.exists(), "Output already exists")
     badging = a.ci_badging.read_text(encoding="utf-8")
-    require("name='br.com.kiara.online' versionCode='8' versionName='1.6-abre-obs'" in badging,
+    require("name='br.com.kiara.online' versionCode='9' versionName='1.7-conecta-obs'" in badging,
             "Wrong compiled upgrade version")
     require("application-debuggable" not in badging, "Debuggable APK is not a release")
     require(a.password_file.is_file() and a.password_file.stat().st_size <= 128, "Invalid password file")
