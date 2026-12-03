@@ -24,3 +24,52 @@ jobs:
       - run: python -m unittest discover -s tests -p test_mobile_reconnect_r2.py -v
       - run: python -m unittest discover -s tests -p test_obs_auto_r2.py -v
       - run: python -m compileall -q kiara3
+
+  integrated:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: OBS portátil oficial e controle Mobile HTTPS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'kiara-obs-auto-r2-portable'
+          $zip = Join-Path $env:RUNNER_TEMP 'OBS-Studio-30.0.2.zip'
+          curl.exe --fail --location --retry 2 --output "$zip" 'https://github.com/obsproject/obs-studio/releases/download/30.0.2/OBS-Studio-30.0.2.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          if ((Get-Item $zip).Length -ne 149709403) { throw 'Unexpected archive length' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne '960c98edcafeb07a34086cda1791fb8993c8000606b2e4c5171cadcdeb0e6672') { throw 'Archive hash mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $root
+          $exe = Get-ChildItem -LiteralPath $root -Filter obs64.exe -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw 'Portable executable missing' }
+          if ((Get-AuthenticodeSignature -FilePath $exe.FullName).Status -ne 'Valid') { throw 'OBS signature not validated' }
+          $base = $exe.Directory.Parent.Parent.FullName
+          $config = Join-Path $base 'config/obs-studio'
+          New-Item -ItemType Directory -Force $config | Out-Null
+          $env:KIARA_OBS_TEST_CONFIG_ROOT = Join-Path $base 'config'
+          $env:KIARA_TEST_OBS_PASSWORD = python -c "import secrets; print(secrets.token_urlsafe(24))"
+          Write-Host "::add-mask::$env:KIARA_TEST_OBS_PASSWORD"
+          @"
+          [General]
+          FirstRun=true
+          [OBSWebSocket]
+          FirstLoad=false
+          ServerEnabled=true
+          ServerPort=4465
+          AlertsEnabled=false
+          AuthRequired=true
+          ServerPassword=$env:KIARA_TEST_OBS_PASSWORD
+          "@ | Set-Content -LiteralPath (Join-Path $config 'global.ini') -Encoding ascii
+          python -m pip install -r ESTUDIO_KIARA_3/requirements-core.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Test client dependencies failed' }
+          $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.Directory.FullName -ArgumentList '--portable','--multi','--disable-shutdown-check','--websocket_port','4465','--websocket_ipv4_only' -PassThru
+          try {
+            python -u ESTUDIO_KIARA_3/teste_mobile_https_obs_r2.py
+            if ($LASTEXITCODE -ne 0) { throw 'Real OBS HTTPS integration failed' }
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
