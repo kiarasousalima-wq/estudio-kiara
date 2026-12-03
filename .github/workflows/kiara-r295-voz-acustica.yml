@@ -41,3 +41,36 @@ jobs:
           name: R295_ASR_SYNTHETIC_REPORT
           path: ESTUDIO_KIARA_3/voice-evidence/
           if-no-files-found: warn
+
+  portable-windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ESTUDIO_KIARA_3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Verify additive dependencies on official embedded runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $runtime=Join-Path (Get-Location) 'python_R2'
+          $zip=Join-Path $env:RUNNER_TEMP 'python-3.12.10-embed-amd64.zip'
+          curl.exe --fail --location --retry 2 --output "$zip" 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime download failed' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $runtime
+          if ((Get-AuthenticodeSignature (Join-Path $runtime 'python.exe')).Status -ne 'Valid') { throw 'Python signature invalid' }
+          $core=Join-Path $runtime 'Lib/site-packages'
+          $stage=Join-Path $env:RUNNER_TEMP 'kiara-voice-staged'
+          python -m pip install --only-binary=:all: --target "$core" -r requirements-core.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Core install failed' }
+          @('python312.zip','.', '..','Lib\site-packages') | Set-Content -Encoding ascii (Join-Path $runtime 'python312._pth')
+          python -m pip install --only-binary=:all: --target "$stage" -r requirements-capture.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Optional install failed' }
+          python teste_dependencias_voz_r295.py "$runtime" "$stage"
+          if ($LASTEXITCODE -ne 0) { throw 'Core conflict detected' }
+          & "$runtime\python.exe" -c "import pypdf, cryptography, websockets, sqlite3, av, ctranslate2, faster_whisper; from kiara3.capture import capture_status; s=capture_status()['audio']; assert s['package'] and not s['ready']; print('PORTABLE CORE AND ASR IMPORTS PASS; model not installed')"
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded voice imports failed' }
