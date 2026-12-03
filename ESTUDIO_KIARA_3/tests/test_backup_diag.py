@@ -1,7 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -53,6 +53,19 @@ class DiagnosticTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "kiara.sqlite3").write_bytes(b"isto nao e um banco sqlite" * 50)
             self.assertEqual(diag.check_data(Path(tmp))[0], "FALHA")
+            (Path(tmp) / "kiara.sqlite3").unlink()
+
+    def test_diagnostic_closes_connection_even_on_corruption(self):
+        with tempfile.TemporaryDirectory(prefix="kiara # banco ") as tmp:
+            db = Path(tmp) / "kiara.sqlite3"
+            db.write_bytes(b"not a database")
+            fake = Mock()
+            fake.execute.side_effect = sqlite3.DatabaseError("corrupt")
+            with patch.object(diag.sqlite3, "connect", return_value=fake) as connect:
+                self.assertEqual(diag.check_data(Path(tmp))[0], "FALHA")
+            fake.close.assert_called_once()
+            self.assertIn("%23", connect.call_args.args[0])
+            self.assertEqual(db.read_bytes(), b"not a database")
 
 
 if __name__ == "__main__":

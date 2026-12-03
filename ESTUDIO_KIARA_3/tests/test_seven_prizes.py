@@ -62,8 +62,8 @@ class SevenPrizeTests(unittest.TestCase):
         for game, expected in (("look", PRIZES),
                                ("rio", ["6909", "6389", "5213", "9259", "8731", "6501", "141"])):
             with self.subTest(game=game):
-                first = (FIXTURES / f"{game}_bichocerto_2026-11-28.html").read_text()
-                second = (FIXTURES / f"{game}_bicholoterias_2026-11-28.html").read_text()
+                first = (FIXTURES / f"{game}_bichocerto_2026-11-28.html").read_text(encoding="utf-8")
+                second = (FIXTURES / f"{game}_bicholoterias_2026-11-28.html").read_text(encoding="utf-8")
                 self.assertEqual(parse_bichocerto(first, game, draw), expected)
                 self.assertEqual(parse_bicholoterias(second, game, draw), expected)
 
@@ -73,8 +73,8 @@ class SevenPrizeTests(unittest.TestCase):
             def now(tz):
                 return datetime(2026, 11, 28, 14, 25, tzinfo=TZ)
 
-        first = (FIXTURES / "look_bichocerto_2026-11-28.html").read_text()
-        second = (FIXTURES / "look_bicholoterias_2026-11-28.html").read_text()
+        first = (FIXTURES / "look_bichocerto_2026-11-28.html").read_text(encoding="utf-8")
+        second = (FIXTURES / "look_bicholoterias_2026-11-28.html").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(Path(tmp) / "poller.sqlite3")
             try:
@@ -97,10 +97,10 @@ class SevenPrizeTests(unittest.TestCase):
                 store.close()
 
     def test_unlabeled_or_duplicate_extra_position_cannot_be_inferred(self):
-        page = (FIXTURES / "look_bicholoterias_2026-11-28.html").read_text()
+        page = (FIXTURES / "look_bicholoterias_2026-11-28.html").read_text(encoding="utf-8")
         with self.assertRaises(ValueError):
             parse_bicholoterias(page.replace("Soma", ""), "look", "2026-11-28T14:20:00-03:00")
-        first = (FIXTURES / "look_bichocerto_2026-11-28.html").read_text()
+        first = (FIXTURES / "look_bichocerto_2026-11-28.html").read_text(encoding="utf-8")
         with self.assertRaises(ValueError):
             parse_bichocerto(first.replace('id="14-p10_6"', 'id="14-p7_6"'),
                             "look", "2026-11-28T14:20:00-03:00")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import socket
 import sqlite3
 import sys
@@ -53,9 +54,8 @@ def check_data(data_dir):
     db = data_dir / "kiara.sqlite3"
     if db.exists():
         try:
-            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-            res = con.execute("PRAGMA integrity_check").fetchone()[0]
-            con.close()
+            with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+                res = con.execute("PRAGMA integrity_check").fetchone()[0]
         except sqlite3.Error as exc:
             return ("FALHA", f"Banco ilegível: {exc}")
         return ("OK", "Banco íntegro") if res == "ok" else ("FALHA", f"Banco com erro: {res}")

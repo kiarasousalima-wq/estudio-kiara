@@ -3,7 +3,7 @@ from pathlib import Path
 from kiara3.live_channels import LIVE_CHANNELS
 class CaptureCorrectionTests(unittest.TestCase):
  def test_marked_duplicate_removed_and_manual_fallback_kept(self):
-  html=(Path(__file__).resolve().parents[1]/'kiara3/static/painel.html').read_text()
+  html=(Path(__file__).resolve().parents[1]/'kiara3/static/painel.html').read_text(encoding="utf-8")
   self.assertNotIn('id="mesa-event"',html)
   self.assertNotIn('/static/mesa.js',html)
   self.assertIn('id="provisional-form"',html)
