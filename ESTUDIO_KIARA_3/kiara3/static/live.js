@@ -141,8 +141,26 @@ function render(state){
  content.innerHTML=`<div class="studio-results-with-strip"><div class="studio-results ${games.length===1?'individual-layout':''}">${games.map(g=>column(g,events[g],upcoming(state,g))).join('')}${rankingPanel(rankGame,ranking,rankCount)}</div>${predictionStrip(state)&&Math.floor(new Date(state.now).getTime()/10000)%2?predictionStrip(state):firstPrizeStrip(state)}</div>`;
  footer.textContent=`Datas e extrações indicadas · TOP ${rankCount} ${rankCount===3?'Look/Federal':'Rio/Look'} a cada 60 s · 1ºs prêmios de hoje a cada 10 s`;
 }
+// Keep one request in flight: a delayed old response must never repaint a
+// previously observed emergency or replace a newer state. Bound stalled reads.
+let updatePending=false;
 async function update(){
- try{let response=await fetch('/api/state',{cache:'no-store'});if(!response.ok)throw Error();render(await response.json())}
- catch{document.getElementById('live-status').textContent='SEM CONEXÃO';document.getElementById('live-content').innerHTML='<div class="studio-emergency"><h1>Conexão indisponível</h1><p>Verifique o servidor do Palpites Hoje da Kiara.</p></div>'}
+ if(updatePending)return;
+ updatePending=true;
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),5000);
+ try{
+  const response=await fetch('/api/state',{cache:'no-store',signal:controller.signal});
+  if(!response.ok)throw Error();
+  const state=await response.json();
+  if(controller.signal.aborted)throw Error('Consulta expirada');
+  render(state);
+ }catch{
+  bingoAudio?.pause();
+  document.getElementById('live-status').textContent='SEM CONEXÃO';
+  document.getElementById('footer-detail').textContent='Consulta indisponível · nova tentativa automática';
+  document.getElementById('live-content').innerHTML='<div class="studio-emergency"><h1>Conexão indisponível</h1><p>Verifique o servidor do Palpites Hoje da Kiara.</p></div>';
+  globalThis.KIARA_SYNC_AUDIO?.();
+ }finally{clearTimeout(timeout);updatePending=false;}
 }
 update();setInterval(update,1000);

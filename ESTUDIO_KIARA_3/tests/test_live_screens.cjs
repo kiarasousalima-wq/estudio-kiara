@@ -1,5 +1,5 @@
 const {readFileSync}=require('node:fs');const vm=require('node:vm');const assert=require('node:assert/strict');
-const els={};const context={Intl,Date,console,setInterval(){},fetch(){return new Promise(()=>{})},document:{getElementById(id){return els[id]??=( {textContent:'',innerHTML:'',querySelector(){return null}})}}};vm.createContext(context);vm.runInContext(readFileSync('kiara3/static/live.js','utf8'),context);
+const els={};const context={Intl,Date,console,AbortController,setTimeout(){return 1},clearTimeout(){},setInterval(){},fetch(){return new Promise(()=>{})},document:{getElementById(id){return els[id]??=( {textContent:'',innerHTML:'',querySelector(){return null}})}}};vm.createContext(context);vm.runInContext(readFileSync('kiara3/static/live.js','utf8'),context);
 function state(over={}){return {now:'2026-11-28T10:00:00-03:00',screen_mode:'results',focus_game:'auto',events:[],historical_results:[],external_rankings:{},top5:{},presentation:{phase:'espera',events:[],next:null},...over}}
 function show(s){context.render(s);return els['live-content'].innerHTML}
 const event=(game,at='2026-11-28T09:20:00-03:00')=>({game,draw_at:at,label:'PT 09h20',historical:true,display:'resultado',verification:{prizes:['1234','0001','4567','9000','0192']}});

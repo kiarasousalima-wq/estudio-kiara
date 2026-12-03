@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import ssl
+import socket
 import tempfile
 import threading
 import unittest
@@ -19,14 +20,34 @@ from kiara3.storage import Store
 @unittest.skipUnless(os.name == "nt", "Windows DPAPI and private LAN required")
 class MobileWindowsLanTest(unittest.TestCase):
     def test_panel_pairing_tls_command_and_revocation(self):
+        candidates = []
+        try:
+            candidates.append(route_host())
+        except OSError:
+            pass
+        try:
+            candidates.extend(row[4][0] for row in socket.getaddrinfo(
+                socket.gethostname(), None, socket.AF_INET, socket.SOCK_STREAM))
+        except OSError:
+            pass
+        host = None
+        for candidate in dict.fromkeys(candidates):
+            try:
+                address = private_host(candidate)
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                    probe.bind((address, 0))
+                host = address
+                break
+            except (ValueError, OSError):
+                continue
+        if host is None:
+            self.skipTest("Runner sem interface IPv4 privada disponível; ensaio LAN físico não executado")
         with tempfile.TemporaryDirectory() as directory:
             store = Store(Path(directory) / "test.sqlite3")
             server = KiaraServer(("127.0.0.1", 0), store, {"sources": []})
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .02}, daemon=True)
             thread.start()
             try:
-                host = private_host(route_host())
-
                 def panel(action, body=None):
                     conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
                     try:
@@ -39,7 +60,8 @@ class MobileWindowsLanTest(unittest.TestCase):
 
                 status, state = panel("status")
                 self.assertEqual((status, state["active"]), (200, False))
-                status, state = panel("start")
+                with patch("kiara3.mobile_admin.route_host", return_value=host):
+                    status, state = panel("start")
                 self.assertEqual((status, state["active"]), (200, True))
                 status, state = panel("pair")
                 self.assertEqual(status, 200)

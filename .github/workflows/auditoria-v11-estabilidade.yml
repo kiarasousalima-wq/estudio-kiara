@@ -25,3 +25,4 @@ jobs:
       - run: node --check kiara3/static/painel.js
       - run: node tests/test_live_screens.cjs
       - run: node tests/test_waiting_federal.cjs
+      - run: node tests/test_live_polling.cjs

@@ -1,5 +1,5 @@
 const {readFileSync}=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const els={};const context={Intl,Date,console,setInterval(){},fetch(){return new Promise(()=>{})},document:{getElementById(id){return els[id]??={textContent:'',innerHTML:'',querySelector(){return null}}}}};vm.createContext(context);vm.runInContext(readFileSync('kiara3/static/live.js','utf8'),context);
+const els={};const context={Intl,Date,console,AbortController,setTimeout(){return 1},clearTimeout(){},setInterval(){},fetch(){return new Promise(()=>{})},document:{getElementById(id){return els[id]??={textContent:'',innerHTML:'',querySelector(){return null}}}}};vm.createContext(context);vm.runInContext(readFileSync('kiara3/static/live.js','utf8'),context);
 const now='2026-11-28T10:00:00-03:00';
 const event=(game,draw_at,number,extra={})=>({game,draw_at,label:'Extração',display:'resultado',verification:{status:'confirmado_automatico',prizes:[number]},publication:{action:'publicado'},...extra});
 const rio=event('rio','2026-11-28T09:20:00-03:00','1253'),look=event('look','2026-11-28T09:50:00-03:00','2264'),fed=event('federal','2026-11-27T20:00:00-03:00','012345');
