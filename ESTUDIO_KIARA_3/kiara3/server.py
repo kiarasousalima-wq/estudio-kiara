@@ -196,8 +196,8 @@ class Handler(BaseHTTPRequestHandler):
         if replace_token:
             body = body.replace(b"__KIARA_TOKEN__", self.server.token.encode())
             if getattr(self.server,"release_identity",None):
-                body = body.replace(b"Palpites Hoje da Kiara 4.2.1",b"Palpites Hoje da Kiara V13").replace(b"<span>4.2</span>",b"<span>V13</span>").replace(b"127.0.0.1:8790/live",b"127.0.0.1:8813/live")
-                body = body.replace(b"INSTALAR_KIARA.bat",b"MIGRAR_DADOS_V13.bat").replace(b"INICIAR_KIARA_3.bat",b"INICIAR_KIARA_V13.bat").replace(b"INSTALAR_CAPTURA.bat",b"INSTALAR_CAPTURA_V13.bat").replace(b"ATUALIZAR_KIARA_3.bat",b"pacote identificado da nova versao")
+                body = body.replace(b"Palpites Hoje da Kiara 4.2.1",b"Palpites Hoje da Kiara R1").replace(b"<span>4.2</span>",b"<span>R1</span>").replace(b"127.0.0.1:8790/live",b"127.0.0.1:8814/live")
+                body = body.replace(b"INSTALAR_KIARA.bat",b"ABRIR_KIARA_R1.bat").replace(b"INICIAR_KIARA_3.bat",b"ABRIR_KIARA_R1.bat").replace(b"INSTALAR_CAPTURA.bat",b"preparador de voz separado").replace(b"ATUALIZAR_KIARA_3.bat",b"pacote identificado da nova versao")
         self.send_response(200)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         # Local assets change at every update; caching the previous version leaves
@@ -249,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self._state())
         if path == "/api/update":
             if getattr(self.server,"release_identity",None):
-                return self._json(200,{"installed":"V13","error":"Atualização por pacote identificado; atualizador antigo desativado."})
+                return self._json(200,{"installed":"R1","error":"Atualização por pacote identificado; atualizador antigo desativado."})
             try:
                 from . import updater
                 info = updater.check(Path(__file__).resolve().parent.parent)
@@ -540,30 +540,30 @@ class Handler(BaseHTTPRequestHandler):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=f"Palpites Hoje da Kiara {__version__}")
     parser.add_argument("--port", type=int, default=8790)
-    parser.add_argument("--isolated-v13", action="store_true")
+    parser.add_argument("--isolated-r1", action="store_true")
+    parser.add_argument("--offline", action="store_true", help="Diagnóstico local sem consultas externas")
     parser.add_argument("--data", type=Path, default=Path(__file__).resolve().parents[1] / "dados")
     parser.add_argument("--mobile-host", help="IPv4 privado: habilitar servico Mobile operacional, bloqueado por padrao")
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("Porta inválida")
     package_root=Path(__file__).resolve().parents[1]
-    if (package_root/"PACOTE_ISOLADO_V13.json").is_file() and not args.isolated_v13:
+    if (package_root/"PACOTE_ISOLADO_R1.json").is_file() and not args.isolated_r1:
         # The repository contains older tools for regression, but the release
         # folder must never start the legacy server accidentally.
-        parser.error("Use o inicializador V13 para executar esta instalação.")
-    if args.isolated_v13:
+        parser.error("Use o inicializador R1 para executar esta instalação.")
+    if args.isolated_r1:
         from .build_identity import PORT, expected, legacy_guards
         if args.port != PORT:
-            parser.error("V13 usa a porta exclusiva 8813.")
+            parser.error("R1 usa a porta exclusiva 8814.")
         root=Path(__file__).resolve().parents[1]
         if args.data.resolve() != (root/"dados").resolve():
-            parser.error("V13 não pode usar dados de outra instalação.")
-        identity=expected(root,os.environ.get("KIARA_V13_RUN_ID"))
-        if (root/"PACOTE_ISOLADO_V13.json").is_file():
+            parser.error("R1 não pode usar dados de outra instalação.")
+        identity=expected(root,os.environ.get("KIARA_R1_RUN_ID"))
+        if (root/"PACOTE_ISOLADO_R1.json").is_file():
             from .build_identity import verify_package
             verify_package(root)
-            if not (root/"MIGRACAO_V13.json").is_file() or not (root/"dados/kiara.sqlite3").is_file():
-                parser.error("Execute MIGRAR_DADOS_V13.bat primeiro.")
+            # Fresh startup never depends on migration or artwork.
         with legacy_guards():
             return _run(args,identity)
     return _run(args,None)
@@ -585,7 +585,11 @@ def _run(args,identity):
     config, changed_sources = upgrade_default_sources(config)
     if changed_sources:
         persist_config(config_path, config)
+    new_database = not (args.data / "kiara.sqlite3").exists()
     store = Store(args.data / "kiara.sqlite3")
+    if identity and new_database:
+        store.set_setting("hold",True)
+        store.set_setting("publishing",False)
     try:
         server = KiaraServer(("127.0.0.1", args.port), store, config, config_path)
     except Exception:
@@ -595,7 +599,8 @@ def _run(args,identity):
     try:
         if args.mobile_host:
             server.mobile_admin.start(args.mobile_host)
-        server.start_poller()
+        if not args.offline:
+            server.start_poller()
         print(f"Palpites Hoje da Kiara {__version__}: http://127.0.0.1:{args.port}/painel")
         print(f"Fonte OBS (1920x1080): http://127.0.0.1:{args.port}/live")
         server.serve_forever(poll_interval=0.5)
