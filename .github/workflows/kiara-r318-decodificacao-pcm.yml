@@ -1,0 +1,30 @@
+name: R318 local audio decoder compatibility
+on:
+  push:
+    branches: [auditoria/r318-decodificacao-pcm]
+permissions:
+  contents: read
+jobs:
+  pcm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        av-range: ['av>=16,<17', 'av>=17,<18']
+    defaults:
+      run:
+        working-directory: ESTUDIO_KIARA_3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Real decoder dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          python -m pip install 'faster-whisper>=1.1,<2' '${{ matrix.av-range }}'
+          python -c "import av; print('PYAV VERSION', av.__version__)"
+      - run: python -u teste_pcm_r318.py
+      - run: python -m unittest discover -s tests -p test_voice_parser_r295.py -v
