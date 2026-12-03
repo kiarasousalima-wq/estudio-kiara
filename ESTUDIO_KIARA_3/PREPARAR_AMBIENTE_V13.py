@@ -124,6 +124,7 @@ def main(argv=None):
     configure_console()
     parser = argparse.ArgumentParser()
     parser.add_argument('--run', action='store_true')
+    parser.add_argument('--migrate', action='store_true')
     parser.add_argument('--capture', action='store_true')
     parser.add_argument('--ocr-only', action='store_true')
     # V13 does not promote legacy global shortcuts.
@@ -135,13 +136,15 @@ def main(argv=None):
         log.write('\nInício ' + time.strftime('%Y-%m-%d %H:%M:%S') + '\n')
         try:
             if os.name != 'nt':
-                raise RuntimeError('Este preparador é para Windows. No Linux use INICIAR_KIARA_V13.sh.')
+                raise RuntimeError('Este preparador é para Windows. Use o Windows para esta instalação.')
             python = ensure_runtime(log)
             print('Ambiente do programa e da captura: ' + str(python))
             log.write('Runtime: ' + str(python) + '\n')
             check = subprocess.run([str(python), '-c', 'import pypdf, websockets, cryptography; assert 14 <= int(websockets.__version__.split(".")[0]) < 17 and cryptography.__version__ == "46.0.4"'], capture_output=True)
             if check.returncode:
                 run(binary_install(python, 'requirements-core.txt'), log)
+            if args.migrate:
+                return subprocess.call([str(python),'-E','-s',str(ROOT/'MIGRAR_DADOS_V13.py')],cwd=ROOT)
             if args.capture:
                 run(binary_install(python, 'requirements-capture.txt'), log)
                 run([python, '-c', 'from faster_whisper import WhisperModel; import av, onnxruntime; print("Motores de voz carregados.")'], log)

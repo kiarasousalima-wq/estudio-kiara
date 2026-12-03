@@ -65,3 +65,18 @@ def legacy_guards(ports=LEGACY_PORTS,mobile_port=MOBILE_PORT):
     finally:
         for sock in reversed(held):
             sock.close()
+
+def verify_package(root):
+    """Immutable release files only; migrated config is intentionally mutable."""
+    root=Path(root).resolve()
+    manifest=json.loads((root/"MANIFESTO_V13.json").read_text(encoding="utf-8"))
+    if not isinstance(manifest,dict) or len(manifest)<40 or "kiara3/server.py" not in manifest:
+        raise ValueError("Manifesto V13 incompleto.")
+    for name,digest in manifest.items():
+        path=root/name
+        if not isinstance(name,str) or not path.resolve().is_relative_to(root) or not path.is_file():
+            raise ValueError("Arquivo V13 ausente ou fora da instalação.")
+        if name=="config.json":
+            continue
+        if hashlib.sha256(path.read_bytes()).hexdigest()!=digest:
+            raise ValueError("Arquivo V13 alterado: "+name)

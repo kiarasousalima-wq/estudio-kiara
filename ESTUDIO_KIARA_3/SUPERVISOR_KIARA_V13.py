@@ -20,6 +20,18 @@ def stop(child):
             child.wait()
 
 def main():
+    if (ROOT/"PACOTE_ISOLADO_V13.json").is_file():
+        from kiara3.core import ANIMAL_IMAGES
+        from kiara3.build_identity import verify_package
+        try:
+            verify_package(ROOT)
+            if not (ROOT/"MIGRACAO_V13.json").is_file() or not (ROOT/"dados/kiara.sqlite3").is_file():
+                raise ValueError("Execute MIGRAR_DADOS_V13.bat antes de abrir a Kiara.")
+            if any(not (ROOT/"kiara3/static/assets"/(name+".png")).is_file() for name in (*ANIMAL_IMAGES,"kiara_espera")):
+                raise ValueError("Artes privadas incompletas. Não iniciar uma saída visual incompleta.")
+        except (OSError,ValueError) as exc:
+            print(str(exc),flush=True)
+            return 1
     logdir=ROOT/"logs"
     logdir.mkdir(exist_ok=True)
     def log(message):

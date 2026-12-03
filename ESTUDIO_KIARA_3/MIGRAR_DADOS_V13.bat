@@ -1,7 +1,7 @@
 @echo off
 setlocal DisableDelayedExpansion
 cd /d "%~dp0"
-py -3.12 MIGRAR_DADOS_V13.py
+call EXECUTAR_KIARA_V13.bat --migrate
 set "KIARA_STATUS=%ERRORLEVEL%"
 pause
 exit /b %KIARA_STATUS%

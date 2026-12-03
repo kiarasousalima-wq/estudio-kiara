@@ -559,6 +559,11 @@ def main(argv=None):
         if args.data.resolve() != (root/"dados").resolve():
             parser.error("V13 não pode usar dados de outra instalação.")
         identity=expected(root,os.environ.get("KIARA_V13_RUN_ID"))
+        if (root/"PACOTE_ISOLADO_V13.json").is_file():
+            from .build_identity import verify_package
+            verify_package(root)
+            if not (root/"MIGRACAO_V13.json").is_file() or not (root/"dados/kiara.sqlite3").is_file():
+                parser.error("Execute MIGRAR_DADOS_V13.bat primeiro.")
         with legacy_guards():
             return _run(args,identity)
     return _run(args,None)
