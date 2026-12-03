@@ -412,7 +412,15 @@ class Handler(BaseHTTPRequestHandler):
                 out = self.server.store.clear_provisional(data.get("event_id"), data.get("position"))
             elif path == "/api/settings":
                 with self.server.obs_coordinator.lock:
-                    self.server.store.set_setting(data.get("key"), data.get("value"))
+                    from .mobile_control import NativeBackend
+                    backend=NativeBackend(self.server)
+                    if data.get("key")=="hold" and type(data.get("value")) is bool and backend.managed_four():
+                        action="ativar_emergencia" if data["value"] else "desativar_emergencia"
+                        effect=backend.apply(action,backend.revision())
+                        if effect!="verificado":
+                            return self._json(503,{"error":"Estado OBS não confirmado. Confira Conectar OBS e as quatro cenas. A liberação não foi confirmada."})
+                    else:
+                        self.server.store.set_setting(data.get("key"), data.get("value"))
                 out = {"ok": True}
             elif path == "/api/focus":
                 with self.server.obs_coordinator.lock:
