@@ -93,6 +93,48 @@ def parse_candidates(text, game):
     return [{"position": p, "number": n} for p, n in sorted(found.items())], list(dict.fromkeys(warnings))
 
 
+
+def parse_voice_candidates(text, game):
+    """Accept only explicit, complete, unambiguous spoken prize labels.
+
+    Voice recognition is provisional. A correction, question, alternative,
+    truncated number or unclear context must not become a result.
+    OCR keeps its original parser and policy.
+    """
+    clean = normalize(text).strip()
+    matches = list(POSITION.finditer(clean))
+    if not matches:
+        raise CaptureError("Sem posição de prêmio explícita na fala.")
+    if clean[:matches[0].start()].strip(" \t\r\n.,;:!-–"):
+        raise CaptureError("Contexto da fala não confirmado; confira o anúncio.")
+    rows = []
+    for index, match in enumerate(matches):
+        if "premio" not in match.group():
+            raise CaptureError("Posição sem a palavra prêmio; confira o anúncio.")
+        position = ORDINALS[match["word"]] if match["word"] else int(match["num"])
+        end = matches[index+1].start() if index+1 < len(matches) else len(clean)
+        tail = clean[match.end():end].strip()
+        tail = re.sub(r"^numero\b\s*[:=,]?\s*", "", tail, count=1)
+        # No guessing from a question, correction, uncertain phrase or alternatives.
+        if "?" in tail or not re.fullmatch(r"[a-z0-9]+(?:[ \t,]+[a-z0-9]+)*[ \t\r\n.,;:!]*", tail):
+            raise CaptureError("Número anunciado ambíguo ou incompleto.")
+        words = re.findall(r"[a-z]+|[0-9]+", tail)
+        digits = []
+        for word in words:
+            if word in DIGITS:
+                digits.append(DIGITS[word])
+            elif re.fullmatch(r"[0-9]+", word):
+                digits.append(word)
+            else:
+                raise CaptureError("Fala contém alternativas ou palavras não confirmadas.")
+        number = "".join(digits)
+        lengths = {6} if game == "federal" else ({3, 4} if position == 7 else {4})
+        if len(number) not in lengths or (game == "federal" and position > 5):
+            raise CaptureError("Posição ou quantidade de algarismos inválida.")
+        rows.append(f"{position}º premio {number}")
+    return parse_candidates("; ".join(rows), game)
+
+
 def tesseract_path():
     found = shutil.which("tesseract")
     if found:
@@ -246,7 +288,8 @@ def process_capture(store, event_id, kind, raw, source):
     if not draw - timedelta(minutes=10) <= now < draw + timedelta(minutes=90):
         raise CaptureError("Captura fora da janela da extração: 10 minutos antes até 90 minutos depois.")
     result = scan_image(raw) if kind == "image" else transcribe_audio(raw)
-    items, warnings = parse_candidates(result["text"], event["game"])
+    parser = parse_voice_candidates if kind == "audio" else parse_candidates
+    items, warnings = parser(result["text"], event["game"])
     origin = ("OCR" if kind == "image" else "Voz") + " · " + source.strip()
     saved, errors = [], []
     confirmed_count = event.get("verification", {}).get("confirmed_count", 0)
