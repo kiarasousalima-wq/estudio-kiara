@@ -75,7 +75,8 @@ def run_test(request):
     parse_started = perf_counter()
     parse_error = None
     try:
-        prizes, parse_warnings = capture.parse_candidates(recognized['text'], game)
+        parser = capture.parse_voice_candidates if kind == 'voice' else capture.parse_candidates
+        prizes, parse_warnings = parser(recognized['text'], game)
     except capture.CaptureError as exc:
         prizes, parse_warnings, parse_error = [], [], str(exc)
     ended = perf_counter()
