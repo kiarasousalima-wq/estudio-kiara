@@ -1,5 +1,6 @@
 """Offline, synthetic persistence and supervisor recovery regression."""
 import json, os, re, signal, socket, sqlite3, subprocess, sys, tempfile, time, unittest
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -71,7 +72,7 @@ class Recovery(unittest.TestCase):
                     h2=ready(h["run_id"]);self.assertEqual(h2["installation_id"],h["installation_id"])
                     self.assertTrue(get("/api/state")["hold"]);self.assertFalse(get("/api/state")["publishing"])
                     self.assertEqual(get("/api/audit")["items"],audit)
-                    with sqlite3.connect(root/"dados/kiara.sqlite3") as db:
+                    with closing(sqlite3.connect(root/"dados/kiara.sqlite3")) as db:
                         self.assertEqual(db.execute("SELECT label FROM events WHERE id=?",(eid,)).fetchone()[0],"FIXTURE SEM DADOS REAIS")
                         self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0],"ok")
                 finally:
