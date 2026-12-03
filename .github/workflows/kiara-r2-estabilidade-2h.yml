@@ -1,0 +1,45 @@
+name: Kiara R2 estabilidade offline 2 horas
+on:
+  push:
+    branches: [auditoria/r2-seletor-estabilidade-2h]
+permissions:
+  contents: read
+jobs:
+  soak:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Montar runtime oficial independente
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $runtime=Join-Path $env:RUNNER_TEMP 'python_R2'
+          $zip=Join-Path $env:RUNNER_TEMP 'python-3.12.10-embed-amd64.zip'
+          curl.exe --fail --location --retry 2 --output "$zip" 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $runtime
+          if ((Get-AuthenticodeSignature (Join-Path $runtime 'python.exe')).Status -ne 'Valid') { throw 'Python signature invalid' }
+          python -m pip install --only-binary=:all: --target "$runtime\Lib\site-packages" -r ESTUDIO_KIARA_3/requirements-core.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Dependencies failed' }
+          @('python312.zip','.', '..','Lib\site-packages') | Set-Content -Encoding ascii (Join-Path $runtime 'python312._pth')
+          & "$runtime\python.exe" -c "import pypdf,cryptography,websockets,sqlite3;print('Portable runtime OK')"
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime imports failed' }
+          python ESTUDIO_KIARA_3/empacotar_r2.py "$runtime"
+          if ($LASTEXITCODE -ne 0) { throw 'Package failed' }
+      - name: Observar runtime offline por duas horas
+        shell: pwsh
+        run: |
+          python -u ESTUDIO_KIARA_3/teste_estabilidade_r2.py ESTUDIO_KIARA_3/saida_r2/ESTUDIO_KIARA_RECUPERACAO_R2.zip r2-soak-evidence --seconds 7200 --interval 10
+          if ($LASTEXITCODE -ne 0) { throw 'Stability acceptance not reached' }
+      - name: Preservar somente métricas e log técnico
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_R2_OFFLINE_2H
+          path: r2-soak-evidence/
+          if-no-files-found: warn
+          retention-days: 14
