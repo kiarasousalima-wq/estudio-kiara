@@ -238,7 +238,20 @@ def transcribe_audio(raw):
     try:
         from faster_whisper import WhisperModel
         import av
-        # PyAV decodes browser WebM locally; no external ffmpeg process/upload.
+        import numpy as np
+        # Decode once with the local PyAV engine. Pass bounded mono PCM directly
+        # to Whisper, avoiding a second version-dependent decode.
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
+        pcm_frames = []
+        sample_count = 0
+        def collect(frames):
+            nonlocal sample_count
+            for frame in frames:
+                chunk = frame.to_ndarray().reshape(-1)
+                sample_count += len(chunk)
+                if sample_count > 30 * 16000:
+                    raise CaptureError("Use trechos de áudio com até 30 segundos.")
+                pcm_frames.append(chunk)
         with av.open(io.BytesIO(raw)) as media:
             audio = next((s for s in media.streams if s.type == "audio"), None)
             if audio is None:
@@ -248,11 +261,16 @@ def transcribe_audio(raw):
                 duration += frame.samples / frame.sample_rate
                 if duration > 30:
                     raise CaptureError("Use trechos de áudio com até 30 segundos.")
+                collect(resampler.resample(frame))
             if duration <= 0:
                 raise CaptureError("Trecho de áudio vazio.")
+            collect(resampler.resample(None))
+        if not pcm_frames or not sample_count:
+            raise CaptureError("Trecho de áudio vazio.")
+        samples = np.concatenate(pcm_frames).astype(np.float32) / 32768.0
         if _model is None:
             _model = WhisperModel(str(MODEL_DIR), device="cpu", compute_type="int8", local_files_only=True, cpu_threads=2)
-        segments, _ = _model.transcribe(io.BytesIO(raw), language="pt", beam_size=1, condition_on_previous_text=False, vad_filter=True, temperature=0)
+        segments, _ = _model.transcribe(samples, language="pt", beam_size=1, condition_on_previous_text=False, vad_filter=True, temperature=0)
         text = " ".join(s.text.strip() for s in segments)
     except CaptureError:
         raise
