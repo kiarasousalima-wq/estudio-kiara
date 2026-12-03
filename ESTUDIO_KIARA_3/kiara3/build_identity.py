@@ -38,12 +38,18 @@ def probe(port,identity):
     except (OSError,ValueError,TypeError):
         return False
 
-def bind_guard(port,host="127.0.0.1"):
+def bind_guard(port,host="127.0.0.1", *, recovery=False):
     sock=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
     try:
         if hasattr(socket,"SO_EXCLUSIVEADDRUSE"):
             sock.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        elif recovery:
+            # Match the HTTP server on POSIX so TIME_WAIT does not block
+            # a new instance after our own child exits. Never use SO_REUSEPORT.
+            sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
         sock.bind((host,port))
+        if recovery:
+            sock.listen(1)  # A live listener must still cause failure.
         return sock
     except OSError:
         sock.close()
