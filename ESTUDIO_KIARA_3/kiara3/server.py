@@ -537,7 +537,21 @@ class Handler(BaseHTTPRequestHandler):
                 name = data.get("name")
                 if not isinstance(name, str) or not name.strip():
                     raise ValueError("Cena inválida")
-                result = self.server.obs_coordinator.manual(name)
+                c=self.server.obs_coordinator
+                with c.lock:
+                    from .obs_four import SCENES
+                    managed=bool(getattr(self.server,"release_identity",None)) and self.server.obs.config["scene_map"]==SCENES
+                    if managed:
+                        if self.server.store.setting("hold") and name!=SCENES["emergencia"]:
+                            raise ValueError("Pausa de segurança ativa. Desative a emergência antes de trocar a cena.")
+                        if name in SCENES.values():
+                            phase=next(p for p,n in SCENES.items() if n==name)
+                            if phase=="emergencia":
+                                self.server.store.set_setting("hold",True)
+                                self.server.store.sync_publications()
+                            else:
+                                self.server.store.set_screen_mode({"espera":"waiting","resultados":"results","encerrada":"closed"}[phase])
+                    result = c.manual(name)
                 if result != "observed":
                     return self._json(503, {"error": "Cena nao confirmada"})
                 out = {"ok": True}
