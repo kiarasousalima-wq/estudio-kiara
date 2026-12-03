@@ -2,6 +2,7 @@
 Explicit local setup only. Never deletes sources, changes output settings or starts outputs.
 """
 import json
+import configparser
 import os
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl
@@ -11,27 +12,41 @@ SOURCE = "KIARA - Navegador"
 
 
 def local_settings(root=None):
-    """Only the current Windows user's standard OBS config; explicit local consent required."""
+    """Read only the current Windows user's OBS settings; never change them."""
     if root is None:
         if os.name != "nt" or not os.environ.get("APPDATA"):
-            raise ValueError("Configuração automática disponível no Windows padrão.")
+            raise ValueError("Configuração local do OBS indisponível.")
         root = Path(os.environ["APPDATA"])
+    folder = Path(root) / "obs-studio"
+    modern = folder / "plugin_config/obs-websocket/config.json"
     try:
-        path = Path(root) / "obs-studio/plugin_config/obs-websocket/config.json"
-        with path.open("rb") as handle:
-            raw = handle.read(65537)
-        if len(raw) > 65536:
-            raise ValueError()
-        data = json.loads(raw)
-        if type(data) is not dict:
-            raise ValueError()
-    except (OSError, ValueError, UnicodeError):
-        raise ValueError("Configuração local do OBS indisponível. Confira Ferramentas / WebSocket.") from None
+        if modern.exists():
+            with modern.open("rb") as handle:
+                raw = handle.read(65537)
+            if len(raw) > 65536:
+                raise ValueError()
+            data = json.loads(raw)
+            if type(data) is not dict:
+                raise ValueError()
+        else:
+            with (folder / "global.ini").open("rb") as handle:
+                raw = handle.read(1024*1024+1)
+            if len(raw) > 1024*1024:
+                raise ValueError()
+            parser = configparser.ConfigParser(interpolation=None, strict=True)
+            parser.read_string(raw.decode("utf-8-sig"))
+            section = parser["OBSWebSocket"]
+            data = {"server_enabled": section.getboolean("ServerEnabled"),
+                    "auth_required": section.getboolean("AuthRequired"),
+                    "server_port": section.getint("ServerPort"),
+                    "server_password": section.get("ServerPassword")}
+    except (OSError, ValueError, UnicodeError, KeyError, configparser.Error):
+        raise ValueError("Configuração local do OBS indisponível. Confira o servidor WebSocket.") from None
     if data.get("server_enabled") is not True or data.get("auth_required") is not True:
-        raise ValueError("Habilite servidor WebSocket e autenticação no OBS.")
+        raise ValueError("Servidor WebSocket e autenticação devem estar habilitados no OBS.")
     port, password = data.get("server_port"), data.get("server_password")
     if type(port) is not int or not 1 <= port <= 65535 or not isinstance(password, str) or not 0 < len(password) <= 4096:
-        raise ValueError("Configuração WebSocket incompleta. Confira no OBS.")
+        raise ValueError("Configuração WebSocket incompleta.")
     return {"host": "127.0.0.1", "port": port, "password": password}
 
 
@@ -75,7 +90,7 @@ def prepare(request, port):
         if item.get("inputKind") == "browser_source":
             cfg = request("GetInputSettings", {"inputName": item["inputName"]})["inputSettings"]
             # Explicit local preparation may migrate the previous V12 URL.
-            if same_output(cfg.get("url"), port) or (port == 8814 and any(same_output(cfg.get("url"),p) for p in (8790,8813))):
+            if same_output(cfg.get("url"), port) or (port == 8815 and any(same_output(cfg.get("url"),p) for p in (8790,8813,8814))):
                 query = parse_qsl(urlsplit(cfg["url"]).query, keep_blank_values=True)
                 if any(k != "v" for k, _ in query) or len(query) > 1:
                     raise ValueError("A fonte local usa parâmetros especiais (ex.: prévia). Preserve a configuração e confira no OBS.")

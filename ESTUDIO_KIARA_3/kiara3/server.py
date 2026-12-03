@@ -70,6 +70,8 @@ class KiaraServer(ThreadingHTTPServer):
         self.obs_sync_status = {"status": "desativado"}
         self.obs_manual_scene = None
         self.obs_coordinator = ObsCoordinator(self)
+        from .obs_auto import AutoOBS
+        self.obs_auto = AutoOBS(self)
         self.mobile_admin = MobileAdmin(self,Path(store.path).parent / 'mobile_operacional_v1')
         self.coordinator_status = {"status": "iniciando"}
         self.backup_status = {"status": "aguardando"}
@@ -196,8 +198,8 @@ class Handler(BaseHTTPRequestHandler):
         if replace_token:
             body = body.replace(b"__KIARA_TOKEN__", self.server.token.encode())
             if getattr(self.server,"release_identity",None):
-                body = body.replace(b"Palpites Hoje da Kiara 4.2.1",b"Palpites Hoje da Kiara R1").replace(b"<span>4.2</span>",b"<span>R1</span>").replace(b"127.0.0.1:8790/live",b"127.0.0.1:8814/live")
-                body = body.replace(b"INSTALAR_KIARA.bat",b"ABRIR_KIARA_R1.bat").replace(b"INICIAR_KIARA_3.bat",b"ABRIR_KIARA_R1.bat").replace(b"INSTALAR_CAPTURA.bat",b"preparador de voz separado").replace(b"ATUALIZAR_KIARA_3.bat",b"pacote identificado da nova versao")
+                body = body.replace(b"Palpites Hoje da Kiara 4.2.1",b"Palpites Hoje da Kiara R2").replace(b"<span>4.2</span>",b"<span>R2</span>").replace(b"127.0.0.1:8790/live",b"127.0.0.1:8815/live")
+                body = body.replace(b"INSTALAR_KIARA.bat",b"ABRIR_KIARA_R2.bat").replace(b"INICIAR_KIARA_3.bat",b"ABRIR_KIARA_R2.bat").replace(b"INSTALAR_CAPTURA.bat",b"preparador de voz separado").replace(b"ATUALIZAR_KIARA_3.bat",b"pacote identificado da nova versao")
         self.send_response(200)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         # Local assets change at every update; caching the previous version leaves
@@ -249,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self._state())
         if path == "/api/update":
             if getattr(self.server,"release_identity",None):
-                return self._json(200,{"installed":"R1","error":"Atualização por pacote identificado; atualizador antigo desativado."})
+                return self._json(200,{"installed":"R2","error":"Atualização por pacote identificado; atualizador antigo desativado."})
             try:
                 from . import updater
                 info = updater.check(Path(__file__).resolve().parent.parent)
@@ -294,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/obs":
             try:
                 with self.server.obs_coordinator.lock:
-                    return self._json(200, {**self.server.obs.status(), **self.server.obs_credentials.status()})
+                    return self._json(200, {**self.server.obs.status(), **self.server.obs_credentials.status(), "automatic": self.server.obs_auto.snapshot()})
             except Exception as exc:
                 return self._json(200, {"connected": False, "error": str(exc)})
         if path in ("/", "/painel"):
@@ -540,7 +542,7 @@ class Handler(BaseHTTPRequestHandler):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=f"Palpites Hoje da Kiara {__version__}")
     parser.add_argument("--port", type=int, default=8790)
-    parser.add_argument("--isolated-r1", action="store_true")
+    parser.add_argument("--isolated-r2", action="store_true")
     parser.add_argument("--offline", action="store_true", help="Diagnóstico local sem consultas externas")
     parser.add_argument("--data", type=Path, default=Path(__file__).resolve().parents[1] / "dados")
     parser.add_argument("--mobile-host", help="IPv4 privado: habilitar servico Mobile operacional, bloqueado por padrao")
@@ -548,19 +550,19 @@ def main(argv=None):
     if not 1 <= args.port <= 65535:
         parser.error("Porta inválida")
     package_root=Path(__file__).resolve().parents[1]
-    if (package_root/"PACOTE_ISOLADO_R1.json").is_file() and not args.isolated_r1:
+    if (package_root/"PACOTE_ISOLADO_R2.json").is_file() and not args.isolated_r2:
         # The repository contains older tools for regression, but the release
         # folder must never start the legacy server accidentally.
-        parser.error("Use o inicializador R1 para executar esta instalação.")
-    if args.isolated_r1:
+        parser.error("Use o inicializador R2 para executar esta instalação.")
+    if args.isolated_r2:
         from .build_identity import PORT, expected, legacy_guards
         if args.port != PORT:
-            parser.error("R1 usa a porta exclusiva 8814.")
+            parser.error("R2 usa a porta exclusiva 8815.")
         root=Path(__file__).resolve().parents[1]
         if args.data.resolve() != (root/"dados").resolve():
-            parser.error("R1 não pode usar dados de outra instalação.")
-        identity=expected(root,os.environ.get("KIARA_R1_RUN_ID"))
-        if (root/"PACOTE_ISOLADO_R1.json").is_file():
+            parser.error("R2 não pode usar dados de outra instalação.")
+        identity=expected(root,os.environ.get("KIARA_R2_RUN_ID"))
+        if (root/"PACOTE_ISOLADO_R2.json").is_file():
             from .build_identity import verify_package
             verify_package(root)
             # Fresh startup never depends on migration or artwork.
@@ -600,6 +602,8 @@ def _run(args,identity):
         if args.mobile_host:
             server.mobile_admin.start(args.mobile_host)
         if not args.offline:
+            if identity:
+                server.obs_auto.start()
             server.start_poller()
         print(f"Palpites Hoje da Kiara {__version__}: http://127.0.0.1:{args.port}/painel")
         print(f"Fonte OBS (1920x1080): http://127.0.0.1:{args.port}/live")

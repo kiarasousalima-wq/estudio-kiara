@@ -6,14 +6,14 @@
   const phases = {espera: 'Espera', resultados: 'Resultados', emergencia: 'Emergência', encerrada: 'Transmissão encerrada'};
   root.innerHTML = `
     <h2>Conectar ao OBS Studio</h2>
-    <p class="muted">No OBS, abra Ferramentas → Configurações do servidor WebSocket, ative o servidor e copie a porta e a senha.</p>
+    <p class="muted">A Kiara procura o OBS local e autentica automaticamente. A porta e a senha podem ser informadas manualmente apenas se necessário.</p>
     <form id="obs-conn-form">
       <div class="field-row">
         <div class="field"><label for="obs-conn-host">Computador local</label><select id="obs-conn-host"><option value="127.0.0.1">127.0.0.1</option><option value="localhost">localhost</option><option value="::1">::1 (IPv6 local)</option></select></div>
         <div class="field"><label for="obs-conn-port">Porta WebSocket</label><input id="obs-conn-port" type="number" min="1" max="65535" step="1" value="4455" required></div>
       </div>
       <div class="field"><label for="obs-conn-password">Senha WebSocket</label><input id="obs-conn-password" type="password" autocomplete="off" maxlength="4096" placeholder="Senha configurada no OBS"></div>
-      <p id="obs-conn-credential" class="muted">A senha fica somente na sessão. Digite novamente ao reiniciar o KIARA ou após desconectar.</p>
+      <p id="obs-conn-credential" class="muted">Conexão automática local. A senha não sai do computador.</p>
       <div class="card-actions"><button id="obs-conn-connect" class="button" type="submit">Conectar / testar</button><button id="obs-conn-disconnect" class="button secondary" type="button">Desconectar</button><button id="obs-conn-refresh" class="button secondary" type="button">Atualizar estado</button></div>
       <div class="card-actions"><button id="obs-conn-remember" class="button secondary" type="button" disabled>Lembrar senha neste Windows</button><button id="obs-conn-forget" class="button secondary" type="button" disabled>Esquecer senha salva</button></div>
     </form>
@@ -77,7 +77,10 @@
       fillScenes(el(`map-${phase}`), names, selected, 'Sem troca automática');
     }
     el('status').textContent = value.connected ? `OBS conectado · Cena: ${value.scene || '—'} · ${value.streaming ? 'Transmitindo' : 'Transmissão parada'}` : value.enabled === false ? 'Controle OBS desconectado.' : `OBS indisponível: ${value.error || 'Confira o servidor WebSocket no OBS.'}`;
-    el('credential').textContent = value.remember_fault ? 'Falha no armazenamento protegido. Use Esquecer senha salva para limpar.' : value.remembered ? 'Senha protegida neste usuário Windows. Desconectar apaga a senha salva.' : value.password_configured ? 'Senha disponível nesta sessão ou no ambiente local. Deixe o campo vazio para mantê-la. Não é gravada pelo painel.' : 'A senha fica somente na sessão. Digite novamente ao reiniciar o KIARA ou após desconectar. Se a autenticação no OBS estiver desligada, deixe vazio.';
+    el('credential').textContent = value.remember_fault ? 'Falha no armazenamento protegido. Use Esquecer senha salva para limpar.' : value.remembered ? 'Senha protegida neste usuário Windows. Desconectar apaga a senha salva.' : value.password_configured ? 'Senha disponível nesta sessão ou no ambiente local. Deixe o campo vazio para mantê-la. Não é gravada pelo painel.' : 'Conexão automática local. A senha não sai do computador. Se a autenticação no OBS estiver desligada, deixe vazio.';
+    if (value.automatic && value.enabled !== false) {
+      el('status').textContent += ' · ' + value.automatic.detail;
+    }
     configureButtons();
   }
   async function operation(callback) {
@@ -167,4 +170,6 @@
     await refresh();
   }));
   refresh().catch(error => { el('status').textContent = `Não foi possível consultar o OBS: ${error.message}`; });
+  let polling=false;
+  setInterval(async()=>{if(busy||polling||root.contains(document.activeElement)||mapDirty)return;polling=true;try{const value=await api('/api/obs');if(value.connected!==current.connected||value.config?.port!==current.config?.port)initialized=false;render(value);}catch{}finally{polling=false;}},6000);
 })();

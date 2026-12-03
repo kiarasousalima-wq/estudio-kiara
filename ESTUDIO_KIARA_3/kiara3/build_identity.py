@@ -1,4 +1,4 @@
-"""Release RECUPERACAO-R1 identity. Mobile protocol version remains unchanged."""
+"""Release RECUPERACAO-R2 identity. Mobile protocol version remains unchanged."""
 import hashlib
 import json
 import os
@@ -8,10 +8,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
 
-RELEASE="KIARA-PC-RECUPERACAO-R1"
-BUILD="recuperacao-r1"
-PORT=8814
-LEGACY_PORTS=(8813,8790,8773,8774,18790,18900)
+RELEASE="KIARA-PC-RECUPERACAO-R2"
+BUILD="recuperacao-r2"
+PORT=8815
+LEGACY_PORTS=(8814,8813,8790,8773,8774,18790,18900)
 MOBILE_PORT=18796
 
 def installation_id(root):
@@ -69,14 +69,14 @@ def legacy_guards(ports=LEGACY_PORTS,mobile_port=MOBILE_PORT):
 def verify_package(root):
     """Immutable release files only; migrated config is intentionally mutable."""
     root=Path(root).resolve()
-    manifest=json.loads((root/"MANIFESTO_R1.json").read_text(encoding="utf-8"))
+    manifest=json.loads((root/"MANIFESTO_R2.json").read_text(encoding="utf-8"))
     if not isinstance(manifest,dict) or len(manifest)<40 or "kiara3/server.py" not in manifest:
-        raise ValueError("Manifesto RECUPERACAO-R1 incompleto.")
+        raise ValueError("Manifesto RECUPERACAO-R2 incompleto.")
     for name,digest in manifest.items():
         path=root/name
         if not isinstance(name,str) or not path.resolve().is_relative_to(root) or not path.is_file():
-            raise ValueError("Arquivo RECUPERACAO-R1 ausente ou fora da instalação.")
+            raise ValueError("Arquivo RECUPERACAO-R2 ausente ou fora da instalação.")
         if name=="config.json":
             continue
         if hashlib.sha256(path.read_bytes()).hexdigest()!=digest:
-            raise ValueError("Arquivo RECUPERACAO-R1 alterado: "+name)
+            raise ValueError("Arquivo RECUPERACAO-R2 alterado: "+name)
