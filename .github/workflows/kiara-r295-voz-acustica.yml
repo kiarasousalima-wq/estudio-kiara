@@ -74,3 +74,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Core conflict detected' }
           & "$runtime\python.exe" -c "import pypdf, cryptography, websockets, sqlite3, av, ctranslate2, faster_whisper; from kiara3.capture import capture_status; s=capture_status()['audio']; assert s['package'] and not s['ready']; print('PORTABLE CORE AND ASR IMPORTS PASS; model not installed')"
           if ($LASTEXITCODE -ne 0) { throw 'Embedded voice imports failed' }
+
+  parser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: ESTUDIO_KIARA_3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - run: python -m unittest discover -s tests -p test_voice_parser_r295.py -v
+      - run: python -m compileall -q kiara3
