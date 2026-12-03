@@ -21,7 +21,7 @@
       <input id="mobile-code" readonly autocomplete="off" spellcheck="false"><button type="button" class="button secondary" id="mobile-hide-code">Ocultar código</button>
     </div>
     <p id="mobile-feedback" role="status" aria-live="polite"></p>
-    <p class="muted">O controle real pode abrir o OBS Studio no computador, ativar a emergência e retomar as cenas automáticas. Abrir o OBS não inicia a transmissão nem a gravação. Não exponha a porta do painel ou do OBS à internet.</p>`;
+    <p class="muted">O controle real pode abrir o OBS Studio, conectar o Kiara ao WebSocket do OBS, ativar a emergência e retomar as cenas automáticas. Abrir e conectar não iniciam a transmissão nem a gravação. Não exponha a porta do painel ou do OBS à internet.</p>`;
   const el = name => document.getElementById('mobile-'+name);
   let busy = false, current = null, expiry = 0;
   function clearCode(){
