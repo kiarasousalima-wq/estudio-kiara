@@ -2,6 +2,7 @@
 Only an authenticated transport may invoke this contract. Local gate is off by
 default; one short-lived ticket per actor. No admin token leaves the server.
 """
+from contextlib import nullcontext
 import hashlib
 import hmac
 import re
@@ -79,14 +80,14 @@ class NativeBackend:
                 # connection that was manually disconnected. The session password
                 # is cleared on disconnect; try the R2 local settings immediately
                 # rather than returning a false failure until the next auto tick.
-                with obs._lock:
-                    previous=obs.config.copy()
-                    password=obs._password
+                auto=getattr(self.s,"obs_auto",None)
+                with (obs._lock if auto is not None else nullcontext()):
+                    previous=obs.config.copy() if auto is not None else None
+                    password=obs._password if auto is not None else None
                     try:
                         status=obs.connect()
                     except RuntimeError as first:
                         error=first
-                        auto=getattr(self.s,"obs_auto",None)
                         if auto is not None:
                             try:
                                 settings=auto.settings()
