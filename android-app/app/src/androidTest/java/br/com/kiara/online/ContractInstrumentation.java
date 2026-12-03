@@ -136,19 +136,21 @@ public final class ContractInstrumentation extends Instrumentation {
             final int[] sends={0};
             PcRemoteClient fake=new PcRemoteClient(pair.address,tok,(path,body,token)->{
                 if(!tok.equals(token))throw new AssertionError("token missing");
-                if("/operacao/estado".equals(path))return new JSONObject().put("simulation",false).put("hold",false);
+                if("/operacao/estado".equals(path))return new JSONObject().put("simulation",false).put("hold",false).put("actions",new JSONArray().put(PcRemoteClient.OPEN_OBS));
                 if("/operacao/obs".equals(path))return new JSONObject().put("simulation",false).put("obs","manual");
                 if("/operacao/preparar".equals(path))return new JSONObject().put("confirmation",ticket).put("expires_in",30);
-                if("/operacao/confirmar".equals(path)){sends[0]++;if(!ticket.equals(body.getString("confirmation")))throw new AssertionError("ticket wrong");return new JSONObject().put("status","verificado");}
+                if("/operacao/confirmar".equals(path)){sends[0]++;if(!ticket.equals(body.getString("confirmation")))throw new AssertionError("ticket wrong");return new JSONObject().put("status","verificado").put("effect",PcRemoteClient.OPEN_OBS.equals(body.getString("action"))?"iniciado":"");}
                 throw new AssertionError("unexpected route");
             });
-            check(!fake.status().hold&&"manual".equals(fake.status().obs),"real status contract");
+            check(!fake.status().hold&&"manual".equals(fake.status().obs)&&fake.status().canOpenObs,"real status and supported action contract");
             boolean blocked=false;try{fake.prepare("arbitrary");}catch(Exception e){blocked=true;}
             check(blocked,"arbitrary actions denied");
             PcRemoteClient.Ticket one=fake.prepare(PcRemoteClient.AUTO);fake.confirm(one);
             check(sends[0]==1,"one explicit confirmation");
             boolean replay=false;try{fake.confirm(one);}catch(Exception e){replay=true;}
             check(replay&&sends[0]==1,"ticket replay denied without transport");
+            PcRemoteClient.Ticket launch=fake.prepare(PcRemoteClient.OPEN_OBS);
+            check("iniciado".equals(fake.confirm(launch))&&sends[0]==2,"confirmed OBS launch reports visible effect");
             PcRemoteClient other=new PcRemoteClient(pair.address,tok,(p,b,t)->{throw new AssertionError("wrong owner transport");});
             boolean owner=false;try{other.confirm(fake.prepare(PcRemoteClient.EMERGENCY));}catch(Exception e){owner=true;}
             check(owner,"ticket bound to session");

@@ -106,7 +106,7 @@ jobs:
           mkdir -p release-internal
           cp android-app/app/build/outputs/apk/release/app-release-unsigned.apk release-internal/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging release-internal/app-release-unsigned.apk | tee release-internal/badging.txt
-          grep -q "name='br.com.kiara.online' versionCode='7' versionName='1.5-controle-pc'" release-internal/badging.txt
+          grep -q "name='br.com.kiara.online' versionCode='8' versionName='1.6-abre-obs'" release-internal/badging.txt
           if grep -q 'application-debuggable' release-internal/badging.txt; then exit 1; fi
           (cd release-internal && sha256sum app-release-unsigned.apk > SHA256SUMS.txt)
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android-app/app/build/outputs/apk/debug/app-debug.apk
@@ -156,7 +156,7 @@ jobs:
             adb install -r contract-apk/app-debug-androidTest.apk
             mkdir -p android-smoke
             adb shell am instrument -w br.com.kiara.online.test/br.com.kiara.online.ContractInstrumentation | tee android-smoke/contracts.txt
-            grep -q 'KIARA_CONTRACTS_PASS 55' android-smoke/contracts.txt
+            grep -q 'KIARA_CONTRACTS_PASS 56' android-smoke/contracts.txt
             python3 android-app/tests/emulator_smoke.py apk/app-debug.apk
       - uses: actions/upload-artifact@v4
         if: always()
