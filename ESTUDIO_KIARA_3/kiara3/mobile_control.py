@@ -12,7 +12,7 @@ from datetime import datetime
 from .core import TZ,presentation,on_air
 from . import __version__
 
-ACTIONS=frozenset(("ativar_emergencia","obs_automatico","abrir_obs"))
+ACTIONS=frozenset(("ativar_emergencia","obs_automatico","abrir_obs","conectar_obs"))
 PREP="/api/controle/preparar"
 CONF="/api/controle/confirmar"
 
@@ -69,6 +69,21 @@ class NativeBackend:
             if self.revision()!=expected:return "stale"
             from .obs_launcher import open_obs
             return open_obs()
+        if action=="conectar_obs":
+            # Opening the OBS process and connecting Kiara to OBS WebSocket are
+            # separate observable operations. Never start streaming here.
+            with self.c.lock:
+                if self.revision()!=expected:return "stale"
+                try:
+                    status=self.s.obs.connect()
+                except RuntimeError as exc:
+                    message=str(exc)
+                    if "Informe a senha" in message or "recusou a senha" in message:
+                        return "senha_necessaria"
+                    if "habilite o servidor WebSocket" in message or "tempo de resposta" in message:
+                        return "websocket_indisponivel"
+                    return "falha_conexao"
+                return "conectado" if status.get("connected") is True else "falha_conexao"
         with self.c.lock:
             if self.revision()!=expected:return "stale"
             if action=="ativar_emergencia":
@@ -142,8 +157,8 @@ class NativeControl:
             except Exception:result="incerto"
             if result=="stale":return 409,{"error":"revisao obsoleta"}
             if result=="verificado":return 200,{"status":"verificado"}
-            if result in ("iniciado","ja_aberto"):
+            if result in ("iniciado","ja_aberto","conectado"):
                 return 200,{"status":"verificado","effect":result}
-            if result in ("nao_encontrado","falha"):
+            if result in ("nao_encontrado","falha","senha_necessaria","websocket_indisponivel","falha_conexao"):
                 return 503,{"status":"incerto","reason":result}
             return 503,{"status":"incerto"}
