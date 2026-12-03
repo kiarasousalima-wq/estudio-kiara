@@ -1,0 +1,9 @@
+{
+  "release": "KIARA-PC-V13",
+  "build": "v13-isolamento-r1",
+  "panel_port": 8813,
+  "mobile_port": 18796,
+  "obs_port": 4455,
+  "protocol": "4.2.1",
+  "status": "candidata"
+}
