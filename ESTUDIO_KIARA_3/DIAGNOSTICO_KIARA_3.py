@@ -81,19 +81,24 @@ def check_ranking(game):
         return ("AVISO", f"Leitor do TOP 5 de {game} falhou: {str(exc)[:90]} (a tela esconde o ranking externo)")
 
 
+def check_obs_library():
+    # Same import used by OBS._connect, not the obsolete obsws-python package.
+    try:
+        from websockets.sync.client import connect  # noqa: F401
+    except ImportError:
+        return ("AVISO", "websockets ausente ou incompatível; use requirements-obs.txt")
+    return ("OK", "websockets: cliente OBS disponível")
+
+
 def run(data_dir=None, port=8790, network=True):
     data_dir = Path(data_dir or ROOT / "dados")
     rows = [("Versão", ("OK", f"Estúdio Kiara {__version__}")), ("Python", check_python()),
             ("Arquivos", check_files()), ("Dados", check_data(data_dir))]
     rows.append(("Porta", ("OK", f"Porta {port} livre") if port_free(port) else
                  ("AVISO", f"Porta {port} em uso (talvez o estúdio já esteja aberto; senão use --port 8791)")))
-    rows.append(("OBS", ("OK", "Servidor WebSocket do OBS respondeu na porta 4455") if port_open(4455) else
+    rows.append(("OBS", ("OK", "Porta TCP 4455 respondeu; autenticação OBS ainda não verificada") if port_open(4455) else
                  ("AVISO", "OBS WebSocket não respondeu em 4455 (ignore se OBS está fechado ou se não usa troca de cenas)")))
-    try:
-        import obsws_python  # noqa: F401
-        rows.append(("Biblioteca OBS", ("OK", "obsws-python instalada")))
-    except ImportError:
-        rows.append(("Biblioteca OBS", ("AVISO", "obsws-python ausente; só necessária para trocar cenas pelo painel")))
+    rows.append(("Biblioteca OBS", check_obs_library()))
     if network:
         rows += [("Fonte", check_url(n, u)) for n, u in URLS.items()]
         rows += [("TOP 5", check_ranking(g)) for g in ("rio", "look", "federal")]

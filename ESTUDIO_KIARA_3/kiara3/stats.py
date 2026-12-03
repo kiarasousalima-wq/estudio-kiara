@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 import hashlib
 import re
 import threading
@@ -108,15 +109,21 @@ class StatsFeed:
     def __init__(self):
         self.lock = threading.Lock()
         self.data = {game: {"status": "aguardando", "items": []} for game in NAMES}
+        self.last_valid = {}
 
     def status(self):
         with self.lock:
-            result = {game: dict(item) for game, item in self.data.items()}
+            result = deepcopy(self.data)
+            last_valid = deepcopy(self.last_valid)
         now = datetime.now(TZ)
-        for item in result.values():
+        for game, item in result.items():
             if item["status"] == "externo" and now - datetime.fromisoformat(item["checked_at"]) > timedelta(minutes=15):
                 item["status"] = "desatualizado"
                 item["items"] = []
+            if item["status"] != "externo" and game in last_valid:
+                # Historical only: never put stale items back into current ranking.
+                item["last_valid"] = last_valid[game]
+                item["last_valid"]["status"] = "historico_externo"
         return result
 
     def refresh(self):
@@ -127,6 +134,8 @@ class StatsFeed:
                 result = {"status": "falha", "items": [], "detail": str(exc)[:160]}
             with self.lock:
                 self.data[game] = result
+                if result.get("status") == "externo":
+                    self.last_valid[game] = deepcopy(result)
 
     def run(self, stop_event):
         while not stop_event.is_set():

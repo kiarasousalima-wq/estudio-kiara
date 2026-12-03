@@ -223,8 +223,13 @@ class Poller:
     def _set_health(self, sid, event_id, status, now, detail=None, verification=None):
         with self.lock:
             previous = self.health.get(sid, {"events": {}})
-            before = previous.get("events", {}).get(event_id, {}).get("status")
+            prior_event = previous.get("events", {}).get(event_id, {})
+            before = prior_event.get("status")
             item = {"status": status, "at": now.isoformat()}
+            if status == "ok":
+                item["last_ok_at"] = item["at"]
+            elif prior_event.get("last_ok_at"):
+                item["last_ok_at"] = prior_event["last_ok_at"]
             if detail:
                 item["detail"] = detail[:160]
             if verification:
