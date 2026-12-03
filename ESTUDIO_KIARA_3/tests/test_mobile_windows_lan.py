@@ -8,6 +8,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from kiara3.mobile_admin import route_host
 from kiara3.mobile_lan import PORT, private_host
@@ -72,17 +73,25 @@ class MobileWindowsLanTest(unittest.TestCase):
                 self.assertEqual(status, 200)
                 token = state["token"]
                 self.assertEqual(mobile("POST", "/operacao/parear", {"pairing": pairing})[0], 403)
-                self.assertEqual(mobile("GET", "/operacao/estado", token=token),
-                                 (200, {"simulation": False, "hold": False}))
+                status, state = mobile("GET", "/operacao/estado", token=token)
+                self.assertEqual((status, state["hold"], state["simulation"]), (200, False, False))
+                self.assertIn("abrir_obs", state["actions"])
                 self.assertEqual(mobile("POST", "/operacao/preparar", {"action": "ativar_emergencia"}, token)[0], 404)
                 self.assertEqual(panel("enable", {"confirm": "OPERACAO REAL"})[0], 200)
+                with patch("kiara3.obs_launcher.open_obs", return_value="iniciado") as launch:
+                    status, ticket = mobile("POST", "/operacao/preparar", {"action": "abrir_obs"}, token)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(mobile("POST", "/operacao/confirmar",
+                                            {"action": "abrir_obs", "confirmation": ticket["confirmation"]}, token),
+                                     (200, {"status": "verificado", "effect": "iniciado"}))
+                    launch.assert_called_once_with()
                 status, ticket = mobile("POST", "/operacao/preparar", {"action": "ativar_emergencia"}, token)
                 self.assertEqual(status, 200)
                 self.assertEqual(mobile("POST", "/operacao/confirmar",
                                         {"action": "ativar_emergencia", "confirmation": ticket["confirmation"]}, token),
                                  (200, {"status": "verificado"}))
-                self.assertEqual(mobile("GET", "/operacao/estado", token=token),
-                                 (200, {"simulation": False, "hold": True}))
+                status, state = mobile("GET", "/operacao/estado", token=token)
+                self.assertEqual((status, state["hold"], state["simulation"]), (200, True, False))
                 self.assertEqual(panel("revoke", {"confirm": "REVOGAR"})[0], 200)
                 self.assertEqual(mobile("GET", "/operacao/estado", token=token)[0], 403)
                 self.assertEqual(panel("stop")[0], 200)

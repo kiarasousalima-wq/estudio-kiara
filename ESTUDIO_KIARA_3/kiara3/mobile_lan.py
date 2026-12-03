@@ -48,7 +48,8 @@ class Handler(BaseHTTPRequestHandler):
             token=self.token()
             if not token or not self.server.authorized(token):return self.reply(403,{"error":"acesso"})
             if self.path==STATE:
-                return self.reply(200,{"simulation":False,"hold":self.server.backend.hold})
+                return self.reply(200,{"simulation":False,"hold":self.server.backend.hold,
+                                       "actions":["ativar_emergencia","obs_automatico","abrir_obs"]})
             if self.path==OBS:
                 return self.reply(200,{"simulation":False,"obs":self.server.backend.obs_mode()})
             return self.reply(404,{"error":"rota"})

@@ -41,3 +41,4 @@ jobs:
           python -m unittest discover -s tests -p test_native_obs_coordinator.py -v
           python -m unittest discover -s tests -p test_obs_single_scene_setup.py -v
           python -m unittest discover -s tests -p test_mobile_windows_lan.py -v
+          python -m unittest discover -s tests -p test_obs_launcher.py -v

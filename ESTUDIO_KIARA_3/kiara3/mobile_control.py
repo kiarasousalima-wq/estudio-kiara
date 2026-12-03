@@ -12,7 +12,7 @@ from datetime import datetime
 from .core import TZ,presentation,on_air
 from . import __version__
 
-ACTIONS=frozenset(("ativar_emergencia","obs_automatico"))
+ACTIONS=frozenset(("ativar_emergencia","obs_automatico","abrir_obs"))
 PREP="/api/controle/preparar"
 CONF="/api/controle/confirmar"
 
@@ -65,6 +65,10 @@ class NativeBackend:
             return "incerto"
 
     def apply(self,action,expected):
+        if action=="abrir_obs":
+            if self.revision()!=expected:return "stale"
+            from .obs_launcher import open_obs
+            return open_obs()
         with self.c.lock:
             if self.revision()!=expected:return "stale"
             if action=="ativar_emergencia":
@@ -138,4 +142,8 @@ class NativeControl:
             except Exception:result="incerto"
             if result=="stale":return 409,{"error":"revisao obsoleta"}
             if result=="verificado":return 200,{"status":"verificado"}
+            if result in ("iniciado","ja_aberto"):
+                return 200,{"status":"verificado","effect":result}
+            if result in ("nao_encontrado","falha"):
+                return 503,{"status":"incerto","reason":result}
             return 503,{"status":"incerto"}
