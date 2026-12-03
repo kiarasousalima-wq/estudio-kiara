@@ -1,7 +1,7 @@
-name: R2 four OBS scenes and emergency recovery
+name: R293 OBS rendered scenes audit
 on:
   push:
-    branches: [correcao/r2-quatro-cenas-obs]
+    branches: [auditoria/r293-obs-renderizacao]
 permissions:
   contents: read
 jobs:
@@ -135,8 +135,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Test client dependencies failed' }
           $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.Directory.FullName -ArgumentList '--portable','--multi','--disable-shutdown-check','--websocket_port','4465','--websocket_ipv4_only' -PassThru
           try {
-            python -u ESTUDIO_KIARA_3/teste_quatro_cenas_obs_r2.py
+            python -m pip install Pillow==11.3.0
+          if ($LASTEXITCODE -ne 0) { throw 'Screenshot analysis dependency failed' }
+          python -u ESTUDIO_KIARA_3/teste_quatro_cenas_obs_r2.py
             if ($LASTEXITCODE -ne 0) { throw 'BAT Mobile HTTPS test failed' }
           } finally {
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: R293_OBS_RENDER_SYNTHETIC
+          path: ESTUDIO_KIARA_3/obs-render-evidence/
+          if-no-files-found: warn
