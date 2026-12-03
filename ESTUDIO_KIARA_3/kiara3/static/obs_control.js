@@ -3,6 +3,7 @@
 (() => {
   const root = document.getElementById('obs-connection-panel');
   if (!root) return;
+  const fourMode = document.title.includes('R2');
   const phases = {espera: 'Espera', resultados: 'Resultados', emergencia: 'Emergência', encerrada: 'Transmissão encerrada'};
   root.innerHTML = `
     <h2>Conectar ao OBS Studio</h2>
@@ -17,13 +18,13 @@
       <div class="card-actions"><button id="obs-conn-connect" class="button" type="submit">Conectar / testar</button><button id="obs-conn-disconnect" class="button secondary" type="button">Desconectar</button><button id="obs-conn-refresh" class="button secondary" type="button">Atualizar estado</button></div>
       <div class="card-actions"><button id="obs-conn-remember" class="button secondary" type="button" disabled>Lembrar senha neste Windows</button><button id="obs-conn-forget" class="button secondary" type="button" disabled>Esquecer senha salva</button></div>
     </form>
-    <div class="card-actions"><button id="obs-conn-prepare" class="button" type="button">Preparar OBS automaticamente</button></div><p class="muted">Prepara uma única fonte Kiara em Full HD, reaproveita a fonte existente quando exclusiva e não inicia transmissão ou gravação. Fonte nova começa muda para conferir o áudio.</p>
+    <div class="card-actions"><button id="obs-conn-prepare" class="button" type="button">Preparar quatro cenas Kiara</button></div><p class="muted">Cria as quatro cenas dedicadas, com fonte Full HD compartilhada e verificada. Preserva as cenas particulares e não inicia transmissão ou gravação. Fonte nova começa muda para conferir o áudio.</p>
     <p id="obs-conn-status" class="muted" role="status" aria-live="polite">Consultando OBS…</p>
     <p id="obs-conn-feedback" role="status" aria-live="polite"></p>
     <form id="obs-conn-scene-form"><div class="field"><label for="obs-conn-scene">Cena atual no OBS</label><select id="obs-conn-scene"><option value="">Conecte para listar cenas</option></select></div><button id="obs-conn-switch" class="button secondary" type="submit" disabled>Trocar para esta cena</button></form>
-    <form id="obs-conn-map-form" style="margin-top:18px"><h3>Cenas automáticas</h3><p class="muted">Escolha uma cena existente para cada tela do KIARA. Deixe sem cena para não trocar naquela tela.</p>
+    <form id="obs-conn-map-form" style="margin-top:18px"><h3>Cenas automáticas</h3><p class="muted">Cada fase possui uma cena dedicada. Use Preparar quatro cenas para corrigir o mapa antigo.</p>
       ${Object.entries(phases).map(([phase, title]) => `<div class="field"><label for="obs-conn-map-${phase}">${title}</label><select id="obs-conn-map-${phase}" data-obs-phase="${phase}"><option value="">Sem troca automática</option></select></div>`).join('')}
-      <div class="card-actions"><button id="obs-conn-single" class="button secondary" type="button" disabled>Usar cena única nas quatro telas</button><button id="obs-conn-save" class="button secondary" type="submit">Salvar mapa de cenas</button><button id="obs-conn-auto" class="button secondary" type="button">Retomar cenas automáticas</button></div>
+      <div class="card-actions"><button id="obs-conn-single" class="button secondary" type="button" disabled>Cena única (modo antigo)</button><button id="obs-conn-save" class="button secondary" type="submit">Salvar mapa de cenas</button><button id="obs-conn-auto" class="button secondary" type="button">Retomar cenas automáticas</button></div>
     </form>
     <p class="muted">Desconectar interrompe o controle pelo KIARA e apaga a senha da sessão e a senha protegida. A transmissão continua no OBS. Fonte Navegador: <a href="/live" target="_blank" rel="noopener">abrir tela da live</a> (1920 × 1080).</p>`;
   const el = id => document.getElementById(`obs-conn-${id}`);
@@ -31,12 +32,13 @@
   const feedback = text => { el('feedback').textContent = text; };
   const configureButtons = () => {
     root.querySelectorAll('button').forEach(button => { button.disabled = busy; });
-    el('prepare').disabled = busy || mapDirty || current.streaming === true;
+    el('prepare').disabled = busy || current.streaming === true;
     el('switch').disabled = busy || !current.connected || !el('scene').value;
     el('auto').disabled = busy || !current.connected;
     el('remember').disabled = busy || !current.remember_available || !current.connected || current.streaming !== false || !current.password_configured || current.remembered;
     el('forget').disabled = busy || !(current.remembered || current.remember_fault);
-    el('single').disabled = busy || mapDirty || !current.connected || current.streaming !== false ||
+    el('single').hidden = fourMode;
+    el('single').disabled = fourMode || busy || mapDirty || !current.connected || current.streaming !== false ||
       !Array.isArray(current.scenes) || current.scenes.length !== 1 || current.scenes[0] !== current.scene ||
       Object.values(current.config?.scene_map || {}).some(Boolean);
     // A saved scene map can be reviewed and edited while OBS is unavailable.
@@ -110,13 +112,13 @@
     });
   });
   el('prepare').addEventListener('click', () => {
-    if (!window.confirm('Preparar e selecionar a saída Kiara no OBS, fora de transmissão e gravação? Autoriza ler a configuração WebSocket do OBS deste usuário Windows somente se a conexão atual falhar. A senha não sai do PC.')) return;
+    if (!window.confirm('Preparar as quatro cenas dedicadas e corrigir o mapa no OBS, fora de transmissão e gravação? Autoriza ler a configuração WebSocket do OBS deste usuário Windows somente se a conexão atual falhar. A senha não sai do PC.')) return;
     operation(async () => {
       try {
         const result = await api('/api/obs/prepare-output', {confirm:'PREPARAR KIARA',use_local_config:true});
         if (result.verified !== true || result.selected !== true) throw Error('Preparação não confirmada.');
         mapDirty = false; initialized = false; await refresh();
-        feedback('Cena e fonte verificadas: ' + result.scene + ' · 1920 × 1080. ' + (result.muted ? 'Fonte muda: confira o áudio no mixer.' : 'Fonte com áudio habilitado.') + ' Use Retomar cenas automáticas para aplicar o mapa.');
+        feedback('Cenas e fonte verificadas. Cena atual: ' + result.scene + ' · 1920 × 1080. ' + (result.muted ? 'Fonte muda: confira o áudio no mixer.' : 'Fonte com áudio habilitado.') + ' Mapa automático atualizado.');
       } catch (error) { await refresh().catch(() => {}); throw error; }
     });
   });
