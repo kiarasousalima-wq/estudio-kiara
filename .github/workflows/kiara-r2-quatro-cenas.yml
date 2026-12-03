@@ -1,7 +1,7 @@
-name: R2 seletor Mobile com OBS real
+name: R308 status OBS latency and regression
 on:
   push:
-    branches: [correcao/r2-seletor-android]
+    branches: [auditoria/r308-latencia-status-obs]
 permissions:
   contents: read
 jobs:
@@ -70,6 +70,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Test client dependencies failed' }
           $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.Directory.FullName -ArgumentList '--portable','--multi','--disable-shutdown-check','--websocket_port','4465','--websocket_ipv4_only' -PassThru
           try {
+            python -u ESTUDIO_KIARA_3/teste_latencia_status_r308.py
+            if ($LASTEXITCODE -ne 0) { throw 'OBS status benchmark failed' }
             python -u ESTUDIO_KIARA_3/teste_mobile_https_obs_r2.py
             if ($LASTEXITCODE -ne 0) { throw 'Real OBS HTTPS integration failed' }
           } finally {
