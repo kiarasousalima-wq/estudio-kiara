@@ -160,6 +160,24 @@ public final class ContractInstrumentation extends Instrumentation {
             PcRemoteClient simulated=new PcRemoteClient(pair.address,tok,(p,b,t)->new JSONObject().put("simulation",true).put("hold",false).put("obs","manual"));
             boolean sim=false;try{simulated.status();}catch(Exception e){sim=true;}
             check(sim,"simulated state refused");
+            check(!fake.status().canRelease,"legacy PC does not advertise release");
+            final boolean[] paused={true};
+            final int[] releaseSends={0};
+            PcRemoteClient upgraded=new PcRemoteClient(pair.address,tok,(path,body,token)->{
+                if("/operacao/estado".equals(path))return new JSONObject().put("simulation",false).put("hold",paused[0]).put("actions",new JSONArray().put(PcRemoteClient.RELEASE).put(PcRemoteClient.AUTO));
+                if("/operacao/obs".equals(path))return new JSONObject().put("simulation",false).put("obs",paused[0]?"incerto":"automatico");
+                if("/operacao/preparar".equals(path)&&PcRemoteClient.RELEASE.equals(body.getString("action")))return new JSONObject().put("confirmation",ticket).put("expires_in",30);
+                if("/operacao/confirmar".equals(path)&&PcRemoteClient.RELEASE.equals(body.getString("action"))){releaseSends[0]++;paused[0]=false;return new JSONObject().put("status","verificado");}
+                throw new AssertionError("unexpected release route");
+            });
+            PcRemoteClient.Status before=upgraded.status();
+            check(before.hold&&before.canRelease&&before.canAuto&&"incerto".equals(before.obs),"release and automatic capabilities available");
+            PcRemoteClient.Ticket releaseTicket=upgraded.prepare(PcRemoteClient.RELEASE);
+            check("verificado".equals(upgraded.confirm(releaseTicket))&&releaseSends[0]==1,"release separately confirmed");
+            PcRemoteClient.Status after=upgraded.status();
+            check(!after.hold&&"automatico".equals(after.obs),"readback after release");
+            boolean releaseReplay=false;try{upgraded.confirm(releaseTicket);}catch(Exception e){releaseReplay=true;}
+            check(releaseReplay&&releaseSends[0]==1,"release replay blocked");
             PcPairingVault pv=new PcPairingVault(getTargetContext());pv.clear();pv.save(fake);
             check(tok.equals(pv.load().credential())&&pair.address.pin.equals(pv.load().address.pin),"encrypted pairing round trip");
             pv.clear();check(pv.load()==null,"pairing deleted locally");
