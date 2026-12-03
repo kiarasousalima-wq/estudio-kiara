@@ -106,7 +106,7 @@ jobs:
           mkdir -p release-internal
           cp android-app/app/build/outputs/apk/release/app-release-unsigned.apk release-internal/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging release-internal/app-release-unsigned.apk | tee release-internal/badging.txt
-          grep -q "name='br.com.kiara.online' versionCode='9' versionName='1.7-conecta-obs'" release-internal/badging.txt
+          grep -q "name='br.com.kiara.online' versionCode='10' versionName='1.8-quatro-cenas'" release-internal/badging.txt
           if grep -q 'application-debuggable' release-internal/badging.txt; then exit 1; fi
           (cd release-internal && sha256sum app-release-unsigned.apk > SHA256SUMS.txt)
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android-app/app/build/outputs/apk/debug/app-debug.apk
