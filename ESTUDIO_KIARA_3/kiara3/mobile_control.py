@@ -13,7 +13,12 @@ from datetime import datetime
 from .core import TZ,presentation,on_air
 from . import __version__
 
-ACTIONS=frozenset(("ativar_emergencia","desativar_emergencia","obs_automatico","abrir_obs","conectar_obs"))
+SCREEN_ACTIONS={
+    "tela_aguardando": "waiting", "tela_resultados": "results",
+    "tela_encerramento": "closed", "tela_programacao": "auto",
+}
+SCREEN_PHASES={"waiting":"espera","results":"resultados","closed":"encerrada"}
+ACTIONS=frozenset(("ativar_emergencia","desativar_emergencia","obs_automatico","abrir_obs","conectar_obs",*SCREEN_ACTIONS))
 PREP="/api/controle/preparar"
 CONF="/api/controle/confirmar"
 
@@ -50,7 +55,48 @@ class NativeBackend:
         actions=["ativar_emergencia","obs_automatico","abrir_obs","conectar_obs"]
         if self.managed_four() and self.s.obs._enabled:
             actions.append("desativar_emergencia")
+            if not self.hold:
+                actions.extend(SCREEN_ACTIONS)
         return actions
+
+    def select_screen(self, mode, expected):
+        """Called under the OBS coordinator lock; never disables the safety gate."""
+        from .obs_four import SCENES,verify_server
+        if self.hold or not self.managed_four() or not self.s.obs._enabled:
+            return "rejected"
+        try:
+            verify_server(self.s)
+        except Exception:
+            return "incerto"
+        with self.store.lock:
+            if self.revision()!=expected:
+                return "stale"
+            phase=SCREEN_PHASES.get(mode)
+            if phase is None:
+                phase=presentation(self.store.events(limit=None),datetime.now(TZ),
+                                    self.store.setting("publishing"),False)["phase"]
+            if phase not in SCENES or phase=="emergencia":
+                return "incerto"
+        old_manual=self.s.obs_manual_scene
+        if self.c.resume(expected[1])!="pending":
+            return "stale"
+        new_revision=(expected[0],self.c.revision)
+        observed=self.c.step(self.c.revision,phase,SCENES[phase])=="observed"
+        stale=False
+        committed=False
+        try:
+            with self.store.lock:
+                stale=self.hold or self.revision()!=new_revision
+                if observed and not stale:
+                    self.store.set_screen_mode(mode)
+                    committed=True
+                    return "verificado"
+        finally:
+            if not committed:
+                self.c.invalidate()
+                self.s.obs_manual_scene=old_manual
+                self.s.obs_sync_status={"status":"incerto"}
+        return "stale" if stale else "incerto"
 
     def emergency_observed(self):
         p,a,_=self.presentation()
@@ -122,6 +168,8 @@ class NativeBackend:
                 return "conectado" if status.get("connected") is True else "falha_conexao"
         with self.c.lock:
             if self.revision()!=expected:return "stale"
+            if action in SCREEN_ACTIONS:
+                return self.select_screen(SCREEN_ACTIONS[action],expected)
             if action=="ativar_emergencia":
                 with self.store.lock:
                     if self.revision()!=expected:return "stale"
@@ -211,6 +259,8 @@ class NativeControl:
             action=body["action"];now=self.clock()
             self.tickets={k:v for k,v in self.tickets.items() if v[1]>now}
             if path==PREP and set(body)=={"action"}:
+                if action in SCREEN_ACTIONS and action not in self.backend.actions():
+                    return 409,{"error":"tela indisponivel"}
                 self.tickets={k:v for k,v in self.tickets.items() if not hmac.compare_digest(v[0],actor)}
                 if len(self.tickets)>=16:return 429,{"error":"limite"}
                 key=secrets.token_urlsafe(24)

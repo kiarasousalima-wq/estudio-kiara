@@ -1,7 +1,7 @@
-name: R2 four OBS scenes and emergency recovery
+name: R2 seletor Mobile com OBS real
 on:
   push:
-    branches: [correcao/r2-quatro-cenas-obs]
+    branches: [correcao/r2-seletor-android]
 permissions:
   contents: read
 jobs:
@@ -24,6 +24,7 @@ jobs:
       - run: python -m unittest discover -s tests -p test_mobile_reconnect_r2.py -v
       - run: python -m unittest discover -s tests -p test_obs_auto_r2.py -v
       - run: python -m unittest discover -s tests -p test_recovery_r2.py -v
+      - run: python -m unittest discover -s tests -p test_mobile_screen_selector.py -v
       - run: python -m compileall -q kiara3
 
   integrated:

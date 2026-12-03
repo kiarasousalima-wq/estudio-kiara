@@ -173,6 +173,19 @@ with tempfile.TemporaryDirectory(prefix="Kiara R2 final BAT ") as d:
             assert command("ativar_emergencia")["status"]=="verificado"
             wait_phase("emergencia")
             check_composition()
+            for action in ("tela_aguardando","tela_resultados","tela_encerramento","tela_programacao"):
+                assert action not in https("/operacao/estado",token=token)[1]["actions"]
+                assert https("/operacao/preparar",{"action":action},token)[0]==409
+            assert command("desativar_emergencia")["status"]=="verificado"
+            for action,mode,phase in (("tela_aguardando","waiting","espera"),("tela_resultados","results","resultados"),("tela_encerramento","closed","encerrada"),("tela_programacao","auto","espera")):
+                assert action in https("/operacao/estado",token=token)[1]["actions"]
+                assert command(action)["status"]=="verificado"
+                assert local("/api/state")[1]["screen_mode"]==mode
+                assert not local("/api/state")[1]["publishing"]
+                wait_phase(phase)
+                print("PASS Mobile selector",action,flush=True)
+            assert command("ativar_emergencia")["status"]=="verificado"
+            wait_phase("emergencia")
             # A foreign composition referencing the managed source must block
             # re-preparation without altering either composition.
             foreign_id=client.request("CreateSceneItem",{"sceneName":"Cena 2","sourceName":SOURCE,"sceneItemEnabled":True})["sceneItemId"]
