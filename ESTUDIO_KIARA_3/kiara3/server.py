@@ -420,6 +420,7 @@ class Handler(BaseHTTPRequestHandler):
                 c = self.server.obs_coordinator
                 with c.lock, self.server.obs._lock:
                     previous_url = self.server.obs.config["url"]
+                    previous_password = self.server.obs._password
                     out = connect_and_prepare(self.server, data["use_local_config"])
                     name = out["scene"]
                     safe_config = self.server.obs.config.copy()
@@ -433,7 +434,7 @@ class Handler(BaseHTTPRequestHandler):
                         persist_config(self.server.config_path, updated)
                     self.server.obs.configure(safe_config)
                     self.server.config = updated
-                    if previous_url != safe_config["url"]:
+                    if previous_url != safe_config["url"] or previous_password != self.server.obs._password:
                         self.server.obs_credentials.forget()
                     # Explicit local selection; coordinator owns the scene and verifies it.
                     if c.manual(name) != "observed":

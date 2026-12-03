@@ -82,3 +82,10 @@ class SetupTests(unittest.TestCase):
         self.assertTrue(same_output("http://127.0.0.1:8790/live?v=4.2.1",8790))
         self.assertFalse(same_output("http://127.0.0.1:18790/live",8790))
         self.assertFalse(same_output("https://example.com:8790/live",8790))
+
+    def test_preview_not_repurposed(self):
+        f=Fixture()
+        f.call("CreateInput",{"sceneName":"Cena","inputName":"Previa","inputKind":"browser_source","inputSettings":{"url":"http://127.0.0.1:8790/live?preview=1"}})
+        f.calls.clear()
+        with self.assertRaises(ValueError):prepare(f.call,8790)
+        self.assertEqual(f.calls,[])

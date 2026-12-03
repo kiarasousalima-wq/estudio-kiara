@@ -4,7 +4,7 @@ Explicit local setup only. Never deletes sources, changes output settings or sta
 import json
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qsl
 
 SCENE = "KIARA - AO VIVO"
 SOURCE = "KIARA - Navegador"
@@ -75,6 +75,9 @@ def prepare(request, port):
         if item.get("inputKind") == "browser_source":
             cfg = request("GetInputSettings", {"inputName": item["inputName"]})["inputSettings"]
             if same_output(cfg.get("url"), port):
+                query = parse_qsl(urlsplit(cfg["url"]).query, keep_blank_values=True)
+                if any(k != "v" for k, _ in query) or len(query) > 1:
+                    raise ValueError("A fonte local usa parâmetros especiais (ex.: prévia). Preserve a configuração e confira no OBS.")
                 matches.append(item["inputName"])
     if len(matches) > 1:
         raise ValueError("Mais de uma fonte Kiara encontrada. Nenhuma alteração aplicada.")
