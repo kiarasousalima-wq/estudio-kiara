@@ -545,6 +545,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("Porta inválida")
+    package_root=Path(__file__).resolve().parents[1]
+    if (package_root/"PACOTE_ISOLADO_V13.json").is_file() and not args.isolated_v13:
+        # The repository contains older tools for regression, but the release
+        # folder must never start the legacy server accidentally.
+        parser.error("Use o inicializador V13 para executar esta instalação.")
     if args.isolated_v13:
         from .build_identity import PORT, expected, legacy_guards
         if args.port != PORT:

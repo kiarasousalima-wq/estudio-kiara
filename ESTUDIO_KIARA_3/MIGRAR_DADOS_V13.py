@@ -80,7 +80,21 @@ def migrate(source,target):
             staged_files[relative]=dst
         db=stage/"dados/kiara.sqlite3"
         db.parent.mkdir(parents=True)
-        with closing(sqlite3.connect(source_db.resolve().as_uri()+"?mode=ro",uri=True)) as src, closing(sqlite3.connect(db)) as dst:
+        # Even SQLite read-only mode may create WAL/SHM files in the source.
+        # Copy the closed database and any existing WAL first; open only the copy.
+        # The startup guard covers known old Kiara ports, and the operator must
+        # close other/custom versions before migrating.
+        wal=plain(source_db.with_name(source_db.name+"-wal"),source)
+        def stamps():
+            return [(p.stat().st_size,p.stat().st_mtime_ns) if p.is_file() else None for p in (source_db,wal)]
+        before=stamps()
+        snapshot=stage/"snapshot.sqlite3"
+        shutil.copy2(source_db,snapshot)
+        if before[1] is not None:
+            shutil.copy2(wal,snapshot.with_name(snapshot.name+"-wal"))
+        if stamps()!=before:
+            raise ValueError("Banco de origem mudou durante a cópia. Feche a instalação antiga.")
+        with closing(sqlite3.connect(snapshot)) as src, closing(sqlite3.connect(db)) as dst:
             src.backup(dst)
             if dst.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
                 raise ValueError("Banco copiado não passou na verificação.")
