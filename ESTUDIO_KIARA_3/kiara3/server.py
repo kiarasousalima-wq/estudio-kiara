@@ -310,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": "Abra o painel local para operar"})
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self._json(415, {"error": "Envie JSON"})
-        if path.startswith("/api/mobile/") or path in {"/api/obs/remember", "/api/obs/forget"}:
+        if path.startswith("/api/mobile/") or path in {"/api/obs/remember", "/api/obs/forget", "/api/obs/prepare-output"}:
             if (self.client_address[0] != "127.0.0.1" or self.headers.get_all("Host") not in ([f"127.0.0.1:{port}"], [f"localhost:{port}"])
                     or self.headers.get_all("X-Kiara-Token") != [self.server.token] or self.headers.get_all("Transfer-Encoding")
                     or len(self.headers.get_all("Content-Length") or []) != 1):
@@ -413,6 +413,32 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server.obs_coordinator.lock, self.server.obs._lock:
                     vault = self.server.obs_credentials
                     out = vault.remember() if path.endswith("/remember") else vault.forget()
+            elif path == "/api/obs/prepare-output":
+                if self.path != path or set(data) != {"confirm", "use_local_config"} or data.get("confirm") != "PREPARAR KIARA" or type(data.get("use_local_config")) is not bool:
+                    raise ValueError("Confirmação local necessária.")
+                from .obs_setup import connect_and_prepare
+                c = self.server.obs_coordinator
+                with c.lock, self.server.obs._lock:
+                    previous_url = self.server.obs.config["url"]
+                    out = connect_and_prepare(self.server, data["use_local_config"])
+                    name = out["scene"]
+                    safe_config = self.server.obs.config.copy()
+                    if not any(safe_config["scene_map"].values()):
+                        safe_config = {**safe_config, "scene_map": dict.fromkeys(("espera", "resultados", "emergencia", "encerrada"), name)}
+                        out["map_created"] = True
+                    else:
+                        out["map_created"] = False
+                    updated = {**self.server.config, "obs": safe_config}
+                    if self.server.config_path:
+                        persist_config(self.server.config_path, updated)
+                    self.server.obs.configure(safe_config)
+                    self.server.config = updated
+                    if previous_url != safe_config["url"]:
+                        self.server.obs_credentials.forget()
+                    # Explicit local selection; coordinator owns the scene and verifies it.
+                    if c.manual(name) != "observed":
+                        raise RuntimeError("Fonte preparada, mas seleção da cena não confirmada.")
+                    out["selected"] = True
             elif path == "/api/obs/setup-single-scene":
                 # Explicit local setup only. Never infer a map when opening a panel,
                 # never overwrite a custom map, never create or switch OBS scenes.

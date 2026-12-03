@@ -17,6 +17,7 @@
       <div class="card-actions"><button id="obs-conn-connect" class="button" type="submit">Conectar / testar</button><button id="obs-conn-disconnect" class="button secondary" type="button">Desconectar</button><button id="obs-conn-refresh" class="button secondary" type="button">Atualizar estado</button></div>
       <div class="card-actions"><button id="obs-conn-remember" class="button secondary" type="button" disabled>Lembrar senha neste Windows</button><button id="obs-conn-forget" class="button secondary" type="button" disabled>Esquecer senha salva</button></div>
     </form>
+    <div class="card-actions"><button id="obs-conn-prepare" class="button" type="button">Preparar OBS automaticamente</button></div><p class="muted">Prepara uma única fonte Kiara em Full HD, reaproveita a fonte existente quando exclusiva e não inicia transmissão ou gravação. Fonte nova começa muda para conferir o áudio.</p>
     <p id="obs-conn-status" class="muted" role="status" aria-live="polite">Consultando OBS…</p>
     <p id="obs-conn-feedback" role="status" aria-live="polite"></p>
     <form id="obs-conn-scene-form"><div class="field"><label for="obs-conn-scene">Cena atual no OBS</label><select id="obs-conn-scene"><option value="">Conecte para listar cenas</option></select></div><button id="obs-conn-switch" class="button secondary" type="submit" disabled>Trocar para esta cena</button></form>
@@ -30,6 +31,7 @@
   const feedback = text => { el('feedback').textContent = text; };
   const configureButtons = () => {
     root.querySelectorAll('button').forEach(button => { button.disabled = busy; });
+    el('prepare').disabled = busy || mapDirty || current.streaming === true;
     el('switch').disabled = busy || !current.connected || !el('scene').value;
     el('auto').disabled = busy || !current.connected;
     el('remember').disabled = busy || !current.remember_available || !current.connected || current.streaming !== false || !current.password_configured || current.remembered;
@@ -41,7 +43,7 @@
   };
   async function api(path, data) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 18000);
+    const timer = setTimeout(() => controller.abort(), path === '/api/obs/prepare-output' ? 90000 : 18000);
     try {
       const response = await fetch(path, {cache: 'no-store', signal: controller.signal,
         ...(data === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Kiara-Token': window.KIARA_TOKEN}, body: JSON.stringify(data)})});
@@ -102,6 +104,17 @@
         await refresh().catch(() => {});
         throw error;
       }
+    });
+  });
+  el('prepare').addEventListener('click', () => {
+    if (!window.confirm('Preparar e selecionar a saída Kiara no OBS, fora de transmissão e gravação? Autoriza ler a configuração WebSocket do OBS deste usuário Windows somente se a conexão atual falhar. A senha não sai do PC.')) return;
+    operation(async () => {
+      try {
+        const result = await api('/api/obs/prepare-output', {confirm:'PREPARAR KIARA',use_local_config:true});
+        if (result.verified !== true || result.selected !== true) throw Error('Preparação não confirmada.');
+        mapDirty = false; initialized = false; await refresh();
+        feedback('Cena e fonte verificadas: ' + result.scene + ' · 1920 × 1080. ' + (result.muted ? 'Fonte muda: confira o áudio no mixer.' : 'Fonte com áudio habilitado.') + ' Use Retomar cenas automáticas para aplicar o mapa.');
+      } catch (error) { await refresh().catch(() => {}); throw error; }
     });
   });
   el('disconnect').addEventListener('click', () => operation(async () => {
