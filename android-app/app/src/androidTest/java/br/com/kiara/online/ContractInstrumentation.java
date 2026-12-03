@@ -178,6 +178,29 @@ public final class ContractInstrumentation extends Instrumentation {
             check(!after.hold&&"automatico".equals(after.obs),"readback after release");
             boolean releaseReplay=false;try{upgraded.confirm(releaseTicket);}catch(Exception e){releaseReplay=true;}
             check(releaseReplay&&releaseSends[0]==1,"release replay blocked");
+            final boolean[] screenHold={false};
+            final int[] screenSends={0};
+            PcRemoteClient selector=new PcRemoteClient(pair.address,tok,(path,body,token)->{
+                if("/operacao/estado".equals(path))return new JSONObject().put("simulation",false).put("hold",screenHold[0]).put("actions",new JSONArray().put(PcRemoteClient.WAITING).put(PcRemoteClient.RESULTS).put(PcRemoteClient.CLOSED).put(PcRemoteClient.SCHEDULE));
+                if("/operacao/obs".equals(path))return new JSONObject().put("simulation",false).put("obs","automatico");
+                if("/operacao/preparar".equals(path)&&PcRemoteClient.screenLabel(body.getString("action"))!=null)return new JSONObject().put("confirmation",ticket).put("expires_in",30);
+                if("/operacao/confirmar".equals(path)&&PcRemoteClient.screenLabel(body.getString("action"))!=null){screenSends[0]++;return new JSONObject().put("status","verificado");}
+                throw new AssertionError("unexpected screen route");
+            });
+            check(!fake.status().hasScreenSelector(),"legacy PC does not have screen selection");
+            String[] screens={PcRemoteClient.WAITING,PcRemoteClient.RESULTS,PcRemoteClient.CLOSED,PcRemoteClient.SCHEDULE};
+            boolean all=true,allConfirmed=true;
+            for(String screen:screens){
+                all &= selector.status().canSelectScreen(screen);
+                allConfirmed &= "verificado".equals(selector.confirm(selector.prepare(screen)));
+            }
+            check(all,"four verified capabilities advertised");
+            check(allConfirmed&&screenSends[0]==4,"four explicit confirmations, exactly once each");
+            screenHold[0]=true;
+            boolean blockedScreens=true;
+            for(String screen:screens)blockedScreens &= !selector.status().canSelectScreen(screen);
+            check(blockedScreens,"safety pause disables all selector entries");
+            check(!PcRemoteClient.action("cena_pessoal"),"arbitrary scene name cannot be sent");
             PcPairingVault pv=new PcPairingVault(getTargetContext());pv.clear();pv.save(fake);
             check(tok.equals(pv.load().credential())&&pair.address.pin.equals(pv.load().address.pin),"encrypted pairing round trip");
             pv.clear();check(pv.load()==null,"pairing deleted locally");

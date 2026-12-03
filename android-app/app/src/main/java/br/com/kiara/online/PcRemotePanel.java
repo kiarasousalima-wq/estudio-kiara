@@ -4,13 +4,14 @@ import android.app.*;
 import android.text.InputType;
 import android.view.WindowManager;
 import android.widget.*;
+import java.util.ArrayList;
 import java.util.concurrent.*;
 
 /** Operator-initiated, separate from automatic preview and online feed. */
 final class PcRemotePanel {
  final MainActivity a;final Dialog d;final PcPairingVault vault;
  final ExecutorService worker=Executors.newSingleThreadExecutor();
- final TextView status;final EditText code;final Button pair,read,openObs,connectObs,emergency,release,auto,forget,exit;
+ final TextView status;final EditText code;final Button pair,read,openObs,connectObs,emergency,release,auto,screenSelector,forget,exit;
  volatile boolean closed;boolean busy;volatile PcRemoteClient client;volatile PcRemoteClient.Status observed;
  interface Job{String run()throws Exception;}
  PcRemotePanel(MainActivity activity){
@@ -27,6 +28,7 @@ final class PcRemotePanel {
   emergency=button(layout,"Ativar emergência no PC",()->ask(PcRemoteClient.EMERGENCY));
   release=button(layout,"Desativar emergência no PC",()->ask(PcRemoteClient.RELEASE));
   auto=button(layout,"Retomar OBS automático",()->ask(PcRemoteClient.AUTO));
+  screenSelector=button(layout,"Escolher tela no PC",this::chooseScreen);
   forget=button(layout,"Esquecer pareamento neste aparelho",this::forget);
   exit=button(layout,"Fechar",this::close);
   ScrollView sc=new ScrollView(a);sc.addView(layout);d.setContentView(sc);
@@ -43,6 +45,8 @@ final class PcRemotePanel {
   emergency.setEnabled(ready&&paired&&observed!=null&&!observed.hold);
   release.setEnabled(ready&&paired&&observed!=null&&observed.hold&&observed.canRelease);
   auto.setEnabled(ready&&paired&&observed!=null&&observed.canAuto&&!"automatico".equals(observed.obs));
+  screenSelector.setEnabled(ready&&paired&&observed!=null&&!observed.hold&&observed.hasScreenSelector());
+  screenSelector.setText(observed==null||observed.hasScreenSelector()?"Escolher tela no PC":observed.hold?"Escolher tela (pausa ativa)":"Escolher tela (indisponível neste PC)");
   forget.setEnabled(ready);exit.setEnabled(!busy);d.setCancelable(!busy);
  }
  private void run(Job job,String failure){
@@ -72,20 +76,34 @@ final class PcRemotePanel {
  private void read(){
   run(this::readState,"Estado não confirmado. Confira o painel do PC, rede e pareamento. Nenhum comando enviado.");
  }
+ private void chooseScreen(){
+  PcRemoteClient.Status state=observed;
+  if(busy||closed||state==null||state.hold||!a.active||a.testMode)return;
+  ArrayList<String> labels=new ArrayList<>(),actions=new ArrayList<>();
+  for(String action:new String[]{PcRemoteClient.WAITING,PcRemoteClient.RESULTS,PcRemoteClient.CLOSED,PcRemoteClient.SCHEDULE}){
+   if(state.canSelectScreen(action)){actions.add(action);labels.add(PcRemoteClient.screenLabel(action));}
+  }
+  if(actions.isEmpty())return;
+  new AlertDialog.Builder(a).setTitle("Escolher tela da transmissão")
+   .setItems(labels.toArray(new String[0]),(dialog,i)->ask(actions.get(i)))
+   .setNegativeButton("Cancelar",null).show();
+ }
  private void ask(String action){
   if(busy||closed||observed==null||a.testMode||!a.active)return;
+  final String screen=PcRemoteClient.screenLabel(action);
+  if(screen!=null&&!observed.canSelectScreen(action))return;
   boolean resumeHold=PcRemoteClient.RELEASE.equals(action),hold=PcRemoteClient.EMERGENCY.equals(action),launch=PcRemoteClient.OPEN_OBS.equals(action),connect=PcRemoteClient.CONNECT_OBS.equals(action);
-  new AlertDialog.Builder(a).setTitle(launch?"Abrir OBS Studio no PC?":connect?"Conectar Kiara ao OBS?":hold?"Ativar emergência real?":resumeHold?"Desativar pausa de segurança no PC?":"Retomar OBS automático?")
-   .setMessage(launch?"O PC abrirá o OBS Studio, sem iniciar transmissão ou gravação.":connect?"O PC conectará o Kiara ao servidor WebSocket do OBS. Isso não inicia transmissão ou gravação.":hold?"A saída real ficará em pausa.":resumeHold?"Libera a pausa após verificar a cena de destino. Se a publicação já estiver habilitada, o conteúdo poderá reaparecer. Não inicia transmissão nem gravação.":"O PC retomará as cenas automáticas, sem desativar a emergência. Confira a saída.")
+  new AlertDialog.Builder(a).setTitle(screen!=null?"Confirmar: "+screen+"?":launch?"Abrir OBS Studio no PC?":connect?"Conectar Kiara ao OBS?":hold?"Ativar emergência real?":resumeHold?"Desativar pausa de segurança no PC?":"Retomar OBS automático?")
+   .setMessage(screen!=null?"Muda a tela no PC e no OBS. Não libera a pausa de segurança, nem inicia transmissão ou gravação.":launch?"O PC abrirá o OBS Studio, sem iniciar transmissão ou gravação.":connect?"O PC conectará o Kiara ao servidor WebSocket do OBS. Isso não inicia transmissão ou gravação.":hold?"A saída real ficará em pausa.":resumeHold?"Libera a pausa após verificar a cena de destino. Se a publicação já estiver habilitada, o conteúdo poderá reaparecer. Não inicia transmissão nem gravação.":"O PC retomará as cenas automáticas, sem desativar a emergência. Confira a saída.")
    .setNegativeButton("Cancelar",null).setPositiveButton("Confirmar operação real",(x,y)->{
-    if(closed||busy||!a.active||a.testMode)return;
+    if(closed||busy||!a.active||a.testMode||(screen!=null&&(observed==null||!observed.canSelectScreen(action))))return;
     observed=null;run(()->{
      PcRemoteClient current=client;PcRemoteClient.Ticket ticket=current.prepare(action);
      if(closed||Thread.currentThread().isInterrupted())return "Confirmação cancelada; nenhum comando final enviado.";
      String effect=current.confirm(ticket);
      if(launch)return refreshAfter("ja_aberto".equals(effect)?"OBS Studio já estava aberto no PC.":"OBS Studio iniciado no PC. Confira a janela do OBS.");
      if(connect)return refreshAfter("Kiara conectado ao OBS no PC.");
-     return refreshAfter("Operação verificada pelo PC.");
+     return refreshAfter(screen!=null?"Tela confirmada pelo OBS: "+screen+".":"Operação verificada pelo PC.");
     },launch?"O PC não confirmou a abertura do OBS. Confira a instalação do OBS no PC e atualize o estado antes de tentar novamente.":connect?"A conexão Kiara → OBS não foi confirmada. Confira a mensagem e o painel do PC antes de tentar novamente.":"Operação não confirmada. Não repita automaticamente: confira o OBS e o painel do PC antes de outra operação.");
    }).show();
  }

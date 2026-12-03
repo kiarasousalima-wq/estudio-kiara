@@ -1,7 +1,7 @@
 name: Kiara Android consolidada - build e homologação interna
 on:
   push:
-    branches: [correcao/android-retomada-emergencia]
+    branches: [correcao/android-seletor-obs]
     paths: ['android-app/app/**', 'android-app/tests/**', 'android-app/online/**', '.github/workflows/android-central-completa-v4.yml']
   pull_request:
     branches: [android/interface-pc]
@@ -106,7 +106,7 @@ jobs:
           mkdir -p release-internal
           cp android-app/app/build/outputs/apk/release/app-release-unsigned.apk release-internal/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging release-internal/app-release-unsigned.apk | tee release-internal/badging.txt
-          grep -q "name='br.com.kiara.online' versionCode='10' versionName='1.8-quatro-cenas'" release-internal/badging.txt
+          grep -q "name='br.com.kiara.online' versionCode='11' versionName='1.9-seletor-obs'" release-internal/badging.txt
           if grep -q 'application-debuggable' release-internal/badging.txt; then exit 1; fi
           (cd release-internal && sha256sum app-release-unsigned.apk > SHA256SUMS.txt)
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android-app/app/build/outputs/apk/debug/app-debug.apk
@@ -156,7 +156,7 @@ jobs:
             adb install -r contract-apk/app-debug-androidTest.apk
             mkdir -p android-smoke
             adb shell am instrument -w br.com.kiara.online.test/br.com.kiara.online.ContractInstrumentation | tee android-smoke/contracts.txt
-            grep -q 'KIARA_CONTRACTS_PASS 63' android-smoke/contracts.txt
+            grep -q 'KIARA_CONTRACTS_PASS 68' android-smoke/contracts.txt
             python3 android-app/tests/emulator_smoke.py apk/app-debug.apk
       - uses: actions/upload-artifact@v4
         if: always()
