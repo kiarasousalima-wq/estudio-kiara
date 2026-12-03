@@ -76,6 +76,7 @@ class MobileWindowsLanTest(unittest.TestCase):
                 status, state = mobile("GET", "/operacao/estado", token=token)
                 self.assertEqual((status, state["hold"], state["simulation"]), (200, False, False))
                 self.assertIn("abrir_obs", state["actions"])
+                self.assertIn("conectar_obs", state["actions"])
                 self.assertEqual(mobile("POST", "/operacao/preparar", {"action": "ativar_emergencia"}, token)[0], 404)
                 self.assertEqual(panel("enable", {"confirm": "OPERACAO REAL"})[0], 200)
                 with patch("kiara3.obs_launcher.open_obs", return_value="iniciado") as launch:
@@ -85,6 +86,12 @@ class MobileWindowsLanTest(unittest.TestCase):
                                             {"action": "abrir_obs", "confirmation": ticket["confirmation"]}, token),
                                      (200, {"status": "verificado", "effect": "iniciado"}))
                     launch.assert_called_once_with()
+                with patch.object(server.obs, "connect", return_value={"connected": True, "streaming": False}):
+                    status, ticket = mobile("POST", "/operacao/preparar", {"action": "conectar_obs"}, token)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(mobile("POST", "/operacao/confirmar",
+                                            {"action": "conectar_obs", "confirmation": ticket["confirmation"]}, token),
+                                     (200, {"status": "verificado", "effect": "conectado"}))
                 status, ticket = mobile("POST", "/operacao/preparar", {"action": "ativar_emergencia"}, token)
                 self.assertEqual(status, 200)
                 self.assertEqual(mobile("POST", "/operacao/confirmar",
