@@ -12,7 +12,7 @@ import android.os.SystemClock;
 /** Client for the existing Windows 4.2.1 OperationalLan contract, never the public feed. */
 final class PcRemoteClient {
  static final int PORT=18796;
- static final String EMERGENCY="ativar_emergencia", AUTO="obs_automatico", OPEN_OBS="abrir_obs";
+ static final String EMERGENCY="ativar_emergencia", AUTO="obs_automatico", OPEN_OBS="abrir_obs", CONNECT_OBS="conectar_obs";
  static final class Address {
   final String host,pin; final byte[] fingerprint;
   Address(String host,String pin)throws IOException {
@@ -37,7 +37,7 @@ final class PcRemoteClient {
   }
  }
  static boolean secret(String value){return value!=null&&value.matches("[A-Za-z0-9_-]{43}");}
- static boolean action(String a){return EMERGENCY.equals(a)||AUTO.equals(a)||OPEN_OBS.equals(a);}
+ static boolean action(String a){return EMERGENCY.equals(a)||AUTO.equals(a)||OPEN_OBS.equals(a)||CONNECT_OBS.equals(a);}
  interface Transport{JSONObject call(String path,JSONObject body,String token)throws Exception;}
  static final class HttpsTransport implements Transport{
   final Address address; final SSLSocketFactory factory;
@@ -79,6 +79,9 @@ final class PcRemoteClient {
         String reason=new JSONObject(bytes.toString("UTF-8")).optString("reason","");
         if("nao_encontrado".equals(reason))throw new IOException("OBS Studio não encontrado na instalação do PC.");
         if("falha".equals(reason))throw new IOException("O PC não conseguiu confirmar a abertura do OBS Studio.");
+        if("senha_necessaria".equals(reason))throw new IOException("A senha WebSocket do OBS precisa ser informada uma vez no painel do PC.");
+        if("websocket_indisponivel".equals(reason))throw new IOException("Ative o servidor WebSocket do OBS no PC e confira a porta 4455.");
+        if("falha_conexao".equals(reason))throw new IOException("O PC não conseguiu conectar o Kiara ao OBS.");
        }
       }catch(JSONException ignored){}
      }
@@ -103,14 +106,14 @@ final class PcRemoteClient {
   Object value=r.get("token");if(!real(r)||!(value instanceof String)||!secret((String)value))throw new IOException("Pareamento não confirmado");
   return new PcRemoteClient(p.address,(String)value,t);
  }
- static final class Status{final boolean hold,canOpenObs;final String obs;Status(boolean h,String o,boolean canOpen){hold=h;obs=o;canOpenObs=canOpen;}}
+ static final class Status{final boolean hold,canOpenObs,canConnectObs;final String obs;Status(boolean h,String o,boolean canOpen,boolean canConnect){hold=h;obs=o;canOpenObs=canOpen;canConnectObs=canConnect;}}
  Status status()throws Exception{
   JSONObject a=transport.call("/operacao/estado",null,token),b=transport.call("/operacao/obs",null,token);
   Object h=a.get("hold"),m=b.get("obs");
   if(!real(a)||!real(b)||!(h instanceof Boolean)||!("automatico".equals(m)||"manual".equals(m)||"incerto".equals(m)))throw new IOException("Estado real não comprovado");
-  JSONArray actions=a.optJSONArray("actions");boolean canOpen=false;
-  if(actions!=null)for(int i=0;i<actions.length();i++)if(OPEN_OBS.equals(actions.optString(i)))canOpen=true;
-  return new Status((Boolean)h,(String)m,canOpen);
+  JSONArray actions=a.optJSONArray("actions");boolean canOpen=false,canConnect=false;
+  if(actions!=null)for(int i=0;i<actions.length();i++){String action=actions.optString(i);if(OPEN_OBS.equals(action))canOpen=true;if(CONNECT_OBS.equals(action))canConnect=true;}
+  return new Status((Boolean)h,(String)m,canOpen,canConnect);
  }
  static final class Ticket {
   private final PcRemoteClient owner;private final String action,value;private final long deadline;private boolean used;
@@ -127,9 +130,10 @@ final class PcRemoteClient {
   synchronized(t){if(t.used||SystemClock.elapsedRealtime()>=t.deadline)throw new IOException("Confirmação expirada");t.used=true;}
   JSONObject r=transport.call("/operacao/confirmar",new JSONObject().put("action",t.action).put("confirmation",t.value),token);
   if(!"verificado".equals(r.get("status")))throw new IOException("Operação não verificada");
-  if(OPEN_OBS.equals(t.action)){
+  if(OPEN_OBS.equals(t.action)||CONNECT_OBS.equals(t.action)){
    String effect=r.optString("effect","");
-   if(!"iniciado".equals(effect)&&!"ja_aberto".equals(effect))throw new IOException("Abertura do OBS não comprovada");
+   if(OPEN_OBS.equals(t.action)&&!"iniciado".equals(effect)&&!"ja_aberto".equals(effect))throw new IOException("Abertura do OBS não comprovada");
+   if(CONNECT_OBS.equals(t.action)&&!"conectado".equals(effect))throw new IOException("Conexão do OBS não comprovada");
    return effect;
   }
   return "verificado";
