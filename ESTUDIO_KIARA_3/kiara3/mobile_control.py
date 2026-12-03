@@ -66,6 +66,7 @@ class NativeBackend:
             expected=self.s.obs.config.get("scene_map",{}).get(phase)
             status=self.s.obs.status()
             if self.revision()!=revision or status.get("connected") is not True:return "incerto"
+            if self.managed_four() and self.s.obs_auto.snapshot()["source"]!="pronta":return "incerto"
             if manual is not None:
                 return "manual" if status.get("scene")==manual else "incerto"
             _,_,after_phase=self.presentation()
@@ -127,8 +128,11 @@ class NativeBackend:
                     if not self.hold:
                         self.store.set_setting("hold",True)
                         self.store.sync_publications()
-                if self.managed_four() and self.s.obs._enabled:
-                    from .obs_four import SCENES
+                if self.managed_four():
+                    from .obs_four import SCENES,verify_server
+                    if not self.s.obs._enabled:return "incerto"
+                    try:verify_server(self.s)
+                    except Exception:return "incerto"
                     self.c.resume(self.c.revision)
                     result=self.c.step(self.c.revision,"emergencia",SCENES["emergencia"])
                     if result!="observed":return "incerto"
@@ -153,15 +157,15 @@ class NativeBackend:
                         self.store.sync_publications()
                 return "verificado" if not self.hold else "incerto"
             if action!="obs_automatico":return "rejected"
-            if self.obs_mode()=="automatico":return "verificado" if self.revision()==expected else "stale"
-            old=self.s.obs_manual_scene
             if not self.s.obs._enabled:return "incerto"
             if self.managed_four():
                 from .obs_four import verify_server
                 try:verify_server(self.s)
                 except Exception:return "incerto"
-                if not self.s.obs.status().get("connected"):return "incerto"
-            elif old is None or self.obs_mode()!="manual":
+            mode=self.obs_mode()
+            if mode=="automatico":return "verificado" if self.revision()==expected else "stale"
+            old=self.s.obs_manual_scene
+            if not self.managed_four() and (old is None or mode!="manual"):
                 return "incerto"
             _,_,phase=self.presentation()
             name=self.s.obs.config.get("scene_map",{}).get(phase)
