@@ -48,7 +48,7 @@ class NativeBackend:
 
     def actions(self):
         actions=["ativar_emergencia","obs_automatico","abrir_obs","conectar_obs"]
-        if self.managed_four():
+        if self.managed_four() and self.s.obs._enabled:
             actions.append("desativar_emergencia")
         return actions
 
@@ -135,7 +135,9 @@ class NativeBackend:
                 return "verificado" if self.emergency_observed() else "incerto"
             if action=="desativar_emergencia":
                 if not self.managed_four() or not self.s.obs._enabled:return "rejected"
-                from .obs_four import SCENES
+                from .obs_four import SCENES,verify_server
+                try:verify_server(self.s)
+                except Exception:return "incerto"
                 with self.store.lock:
                     if self.revision()!=expected:return "stale"
                     # Choose the normal target without releasing the safety gate.
@@ -155,6 +157,9 @@ class NativeBackend:
             old=self.s.obs_manual_scene
             if not self.s.obs._enabled:return "incerto"
             if self.managed_four():
+                from .obs_four import verify_server
+                try:verify_server(self.s)
+                except Exception:return "incerto"
                 if not self.s.obs.status().get("connected"):return "incerto"
             elif old is None or self.obs_mode()!="manual":
                 return "incerto"
