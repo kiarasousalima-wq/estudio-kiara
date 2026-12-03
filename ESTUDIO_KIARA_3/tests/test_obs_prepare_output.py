@@ -89,3 +89,13 @@ class SetupTests(unittest.TestCase):
         f.calls.clear()
         with self.assertRaises(ValueError):prepare(f.call,8790)
         self.assertEqual(f.calls,[])
+
+    def test_migrate_previous_port_on_v13(self):
+        f=Fixture()
+        f.call("CreateInput",{"sceneName":"Cena","inputName":"Navegador","inputKind":"browser_source","inputSettings":{"url":"http://127.0.0.1:8790/live?v=4.2.1"}})
+        f.calls.clear()
+        r=prepare(f.call,8813)
+        self.assertEqual(r["scene"],"Cena")
+        self.assertEqual(r["url"],"http://127.0.0.1:8813/live")
+        self.assertNotIn("CreateScene",f.calls)
+        self.assertNotIn("CreateInput",f.calls)

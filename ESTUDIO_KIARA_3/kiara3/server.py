@@ -197,6 +197,7 @@ class Handler(BaseHTTPRequestHandler):
             body = body.replace(b"__KIARA_TOKEN__", self.server.token.encode())
             if getattr(self.server,"release_identity",None):
                 body = body.replace(b"Palpites Hoje da Kiara 4.2.1",b"Palpites Hoje da Kiara V13").replace(b"<span>4.2</span>",b"<span>V13</span>").replace(b"127.0.0.1:8790/live",b"127.0.0.1:8813/live")
+                body = body.replace(b"INSTALAR_KIARA.bat",b"MIGRAR_DADOS_V13.bat").replace(b"INICIAR_KIARA_3.bat",b"INICIAR_KIARA_V13.bat").replace(b"INSTALAR_CAPTURA.bat",b"INSTALAR_CAPTURA_V13.bat").replace(b"ATUALIZAR_KIARA_3.bat",b"pacote identificado da nova versao")
         self.send_response(200)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         # Local assets change at every update; caching the previous version leaves

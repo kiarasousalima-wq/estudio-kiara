@@ -36,8 +36,9 @@ def main():
             return 1
         run=secrets.token_hex(16)
         ident=expected(ROOT,run)
-        env={**os.environ,"KIARA_V13_RUN_ID":run,"PYTHONNOUSERSITE":"1"}
-        child=subprocess.Popen([sys.executable,"-m","kiara3.server","--isolated-v13","--port",str(PORT),"--data",str(ROOT/"dados")],cwd=ROOT,env=env)
+        env={k:v for k,v in os.environ.items() if k not in {"PYTHONPATH","PYTHONHOME","KIARA_OBS_PASSWORD","KIARA_WHISPER_MODEL"}}
+        env.update(KIARA_V13_RUN_ID=run,PYTHONNOUSERSITE="1")
+        child=subprocess.Popen([sys.executable,"-E","-s","-m","kiara3.server","--isolated-v13","--port",str(PORT),"--data",str(ROOT/"dados")],cwd=ROOT,env=env)
         log(f"Processo próprio iniciado PID {child.pid}; endereço http://127.0.0.1:{PORT}/painel")
         ready=False
         misses=0
