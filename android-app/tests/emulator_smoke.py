@@ -106,7 +106,7 @@ try:
     scroll_to_text("Controle do PC",15)
     tap_text("Conectar ao PC / OBS")
     await_text("Conexão privada com o computador",30)
-    await_text("Consultar estado real",30)
+    scroll_to_text("Consultar estado real",6)
     mark("pc_pairing_panel_reachable")
     tap_text("Fechar")
     tap("Central")
