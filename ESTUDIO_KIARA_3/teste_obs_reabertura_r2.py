@@ -61,9 +61,13 @@ with tempfile.TemporaryDirectory(prefix="Kiara OBS Auto R2 ") as d:
             pids=obs_pids()
             assert len(pids)==1,pids
             print("PASS: OBS opened by the unchanged R2 BAT, PID",pids[0],flush=True)
-            # Graceful closure, preserving the OBS source configuration.
-            r=subprocess.run([powershell,"-NoProfile","-Command",f"$p=Get-Process -Id {pids[0]}; if (-not $p.CloseMainWindow()) {{ exit 1 }}; if (-not $p.WaitForExit(25000)) {{ exit 2 }}"],capture_output=True,text=True,timeout=35)
-            assert r.returncode==0,"OBS did not close gracefully"
+            # The hosted desktop can have no MainWindowHandle. Model an actual
+            # OBS interruption by stopping ONLY the exact isolated fixture PID.
+            # Wait until OBS has persisted the scene collection before interruption.
+            time.sleep(12)
+            assert obs_pids()==pids
+            r=subprocess.run([powershell,"-NoProfile","-Command",f"$p=Get-Process -Id {pids[0]}; if ($p.Path -ne $env:KIARA_TEST_OBS_EXE) {{ exit 3 }}; Stop-Process -Id $p.Id -Force -ErrorAction Stop; if (-not $p.WaitForExit(15000)) {{ exit 2 }}"],capture_output=True,text=True,timeout=25)
+            assert r.returncode==0,"Isolated OBS interruption failed"
             assert not obs_pids()
             deadline=time.monotonic()+30
             while time.monotonic()<deadline:
@@ -71,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix="Kiara OBS Auto R2 ") as d:
                 time.sleep(1)
             else:raise AssertionError("disconnect not detected")
             # Reopen normally; R2 deliberately does not reopen an intentionally closed OBS.
-            reopened=subprocess.Popen([str(exe)],cwd=str(exe.parent),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            reopened=subprocess.Popen([str(exe),"--portable","--disable-shutdown-check"],cwd=str(exe.parent),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             deadline=time.monotonic()+80
             while time.monotonic()<deadline:
                 if reopened.poll() is not None:raise AssertionError("OBS exited during reopen")
