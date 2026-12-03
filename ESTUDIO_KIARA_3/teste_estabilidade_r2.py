@@ -78,9 +78,10 @@ try:
  with args.archive.open("rb") as raw:
   summary["zip_sha256"]=hashlib.file_digest(raw,"sha256").hexdigest()
  with tempfile.TemporaryDirectory(prefix="kiara-r2-soak-") as tmp:
-  d=Path(tmp)
+  d=Path(tmp).resolve()
   with zipfile.ZipFile(args.archive) as z:
-   assert z.testzip() is None and all((d/m.filename).resolve().is_relative_to(d) for m in z.infolist())
+   assert z.testzip() is None, "archive CRC mismatch"
+   assert all((d/m.filename).resolve().is_relative_to(d) for m in z.infolist()), "archive outside canonical temporary root"
    z.extractall(d)
   root=d/"ESTUDIO_KIARA_RECUPERACAO_R2"
   assert not (root/"dados").exists()
