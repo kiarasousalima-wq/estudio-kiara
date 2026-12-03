@@ -74,7 +74,8 @@ def prepare(request, port):
     for item in inputs:
         if item.get("inputKind") == "browser_source":
             cfg = request("GetInputSettings", {"inputName": item["inputName"]})["inputSettings"]
-            if same_output(cfg.get("url"), port):
+            # Explicit local preparation may migrate the previous V12 URL.
+            if same_output(cfg.get("url"), port) or (port == 8813 and same_output(cfg.get("url"),8790)):
                 query = parse_qsl(urlsplit(cfg["url"]).query, keep_blank_values=True)
                 if any(k != "v" for k, _ in query) or len(query) > 1:
                     raise ValueError("A fonte local usa parâmetros especiais (ex.: prévia). Preserve a configuração e confira no OBS.")
