@@ -12,7 +12,7 @@ import android.os.SystemClock;
 /** Client for the existing Windows 4.2.1 OperationalLan contract, never the public feed. */
 final class PcRemoteClient {
  static final int PORT=18796;
- static final String EMERGENCY="ativar_emergencia", AUTO="obs_automatico", OPEN_OBS="abrir_obs", CONNECT_OBS="conectar_obs";
+ static final String EMERGENCY="ativar_emergencia", RELEASE="desativar_emergencia", AUTO="obs_automatico", OPEN_OBS="abrir_obs", CONNECT_OBS="conectar_obs";
  static final class Address {
   final String host,pin; final byte[] fingerprint;
   Address(String host,String pin)throws IOException {
@@ -37,7 +37,7 @@ final class PcRemoteClient {
   }
  }
  static boolean secret(String value){return value!=null&&value.matches("[A-Za-z0-9_-]{43}");}
- static boolean action(String a){return EMERGENCY.equals(a)||AUTO.equals(a)||OPEN_OBS.equals(a)||CONNECT_OBS.equals(a);}
+ static boolean action(String a){return EMERGENCY.equals(a)||RELEASE.equals(a)||AUTO.equals(a)||OPEN_OBS.equals(a)||CONNECT_OBS.equals(a);}
  interface Transport{JSONObject call(String path,JSONObject body,String token)throws Exception;}
  static final class HttpsTransport implements Transport{
   final Address address; final SSLSocketFactory factory;
@@ -106,14 +106,14 @@ final class PcRemoteClient {
   Object value=r.get("token");if(!real(r)||!(value instanceof String)||!secret((String)value))throw new IOException("Pareamento não confirmado");
   return new PcRemoteClient(p.address,(String)value,t);
  }
- static final class Status{final boolean hold,canOpenObs,canConnectObs;final String obs;Status(boolean h,String o,boolean canOpen,boolean canConnect){hold=h;obs=o;canOpenObs=canOpen;canConnectObs=canConnect;}}
+ static final class Status{final boolean hold,canOpenObs,canConnectObs,canRelease,canAuto;final String obs;Status(boolean h,String o,boolean canOpen,boolean canConnect){this(h,o,canOpen,canConnect,false,true);}Status(boolean h,String o,boolean canOpen,boolean canConnect,boolean canRelease,boolean canAuto){hold=h;obs=o;canOpenObs=canOpen;canConnectObs=canConnect;this.canRelease=canRelease;this.canAuto=canAuto;}}
  Status status()throws Exception{
   JSONObject a=transport.call("/operacao/estado",null,token),b=transport.call("/operacao/obs",null,token);
   Object h=a.get("hold"),m=b.get("obs");
   if(!real(a)||!real(b)||!(h instanceof Boolean)||!("automatico".equals(m)||"manual".equals(m)||"incerto".equals(m)))throw new IOException("Estado real não comprovado");
-  JSONArray actions=a.optJSONArray("actions");boolean canOpen=false,canConnect=false;
-  if(actions!=null)for(int i=0;i<actions.length();i++){String action=actions.optString(i);if(OPEN_OBS.equals(action))canOpen=true;if(CONNECT_OBS.equals(action))canConnect=true;}
-  return new Status((Boolean)h,(String)m,canOpen,canConnect);
+  JSONArray actions=a.optJSONArray("actions");boolean canOpen=false,canConnect=false,canRelease=false,canAuto=false;
+  if(actions!=null)for(int i=0;i<actions.length();i++){String action=actions.optString(i);if(OPEN_OBS.equals(action))canOpen=true;if(CONNECT_OBS.equals(action))canConnect=true;if(RELEASE.equals(action))canRelease=true;if(AUTO.equals(action))canAuto=true;}
+  return new Status((Boolean)h,(String)m,canOpen,canConnect,canRelease,canAuto);
  }
  static final class Ticket {
   private final PcRemoteClient owner;private final String action,value;private final long deadline;private boolean used;
