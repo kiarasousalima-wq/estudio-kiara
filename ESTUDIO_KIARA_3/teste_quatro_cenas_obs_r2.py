@@ -1,6 +1,6 @@
 """Real Windows BAT, local panel, pinned TLS Mobile and real OBS, isolated CI.
 No private assets, real operator data or live output."""
-import hashlib,http.client,json,os,re,ssl,subprocess,sys,tempfile,time,zipfile
+import base64,io,hashlib,http.client,json,os,re,ssl,subprocess,sys,tempfile,time,zipfile
 from pathlib import Path
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
@@ -150,19 +150,53 @@ with tempfile.TemporaryDirectory(prefix="Kiara R2 final BAT ") as d:
                         return
                     time.sleep(.3)
                 raise AssertionError(("phase not confirmed",phase,actual.get("scene")))
+            # Rendered output, not only scene name. Only synthetic fixture data.
+            from PIL import Image,ImageChops,ImageStat
+            evidence=ROOT/"obs-render-evidence"
+            evidence.mkdir(exist_ok=True)
+            captures={}
+            def capture(phase):
+                deadline=time.monotonic()+30
+                while time.monotonic()<deadline:
+                    try:
+                        data=client.request("GetSourceScreenshot",{"sourceName":SCENES[phase],"imageFormat":"png","imageWidth":960,"imageHeight":540})["imageData"]
+                        raw=base64.b64decode(data.split(",",1)[1],validate=True)
+                        im=Image.open(io.BytesIO(raw)).convert("RGB")
+                        assert im.size==(960,540)
+                        # Focus on central scene, excluding header/date/clock.
+                        crop=im.crop((160,105,900,465))
+                        if max(ImageStat.Stat(crop).stddev)>12:
+                            captures[phase]=crop
+                            (evidence/(phase+".png")).write_bytes(raw)
+                            print("RENDER CAPTURE",phase,im.size,flush=True)
+                            return
+                    except Exception as exc:
+                        last=type(exc).__name__
+                    time.sleep(1)
+                raise AssertionError("No nonblank render for "+phase)
+            def wait_capture(phase):
+                wait_phase(phase)
+                # Browser polls once per second; allow the phase update and video decode.
+                time.sleep(4)
+                capture(phase)
             for mode,phase in (("waiting","espera"),("results","resultados"),("closed","encerrada")):
                 assert local("/api/screen",{"mode":mode},admin)[0]==200
                 assert command("desativar_emergencia")["status"]=="verificado"
-                wait_phase(phase)
+                wait_capture(phase)
                 assert not local("/api/state")[1]["hold"]
                 assert command("ativar_emergencia")["status"]=="verificado"
-                wait_phase("emergencia")
+                wait_capture("emergencia")
                 assert https("/operacao/estado",token=token)[1]["hold"] is True
                 assert local("/api/obs/scene",{"name":SCENES[phase]},admin)[0]==400
                 assert command("obs_automatico")["status"]=="verificado"
                 assert local("/api/state")[1]["hold"] and not local("/api/state")[1]["publishing"]
                 check_composition()
                 print("PASS phase, emergency, safe resume:",phase,flush=True)
+            assert set(captures)==set(SCENES)
+            for a,b in (("espera","resultados"),("espera","emergencia"),("resultados","emergencia"),("encerrada","emergencia"),("encerrada","resultados"),("espera","encerrada")):
+                diff=ImageStat.Stat(ImageChops.difference(captures[a],captures[b])).mean
+                assert sum(diff)/3>2.0,("scene crops indistinguishable",a,b,diff)
+                print("RENDER distinct",a,b,round(sum(diff)/3,2),flush=True)
             assert local("/api/screen",{"mode":"waiting"},admin)[0]==200
             assert local("/api/settings",{"key":"hold","value":False},admin)[0]==200
             wait_phase("espera")
