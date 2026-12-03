@@ -170,7 +170,11 @@ def connect_and_prepare(server, allow_local_config):
     try:
         ws = obs._connect()
         request = lambda name, data=None: obs._exchange(ws, name, data)
-        result = prepare(request, server.server_port)
+        if getattr(server,'release_identity',None):
+            from .obs_four import prepare_four
+            result=prepare_four(request,server.server_port)
+        else:
+            result = prepare(request, server.server_port)
         idle(request)
         return result
     except ValueError:
