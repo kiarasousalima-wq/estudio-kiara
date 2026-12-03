@@ -43,7 +43,7 @@ def main():
             f.write(line+"\n")
     for attempt in range(4):
         try:
-            guard=bind_guard(PORT)
+            guard=bind_guard(PORT,recovery=True)
             guard.close()
         except RuntimeError as exc:
             log(str(exc))
