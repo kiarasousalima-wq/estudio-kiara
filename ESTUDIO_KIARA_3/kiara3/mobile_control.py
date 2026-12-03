@@ -13,7 +13,7 @@ from datetime import datetime
 from .core import TZ,presentation,on_air
 from . import __version__
 
-ACTIONS=frozenset(("ativar_emergencia","obs_automatico","abrir_obs","conectar_obs"))
+ACTIONS=frozenset(("ativar_emergencia","desativar_emergencia","obs_automatico","abrir_obs","conectar_obs"))
 PREP="/api/controle/preparar"
 CONF="/api/controle/confirmar"
 
@@ -41,6 +41,16 @@ class NativeBackend:
         phase="emergencia" if p["phase"]=="emergencia" else (
             {"closed":"encerrada","waiting":"espera","results":"resultados"}.get(mode,p["phase"]))
         return p,air,phase
+
+    def managed_four(self):
+        from .obs_four import SCENES
+        return bool(getattr(self.s,"release_identity",None)) and self.s.obs.config.get("scene_map")==SCENES
+
+    def actions(self):
+        actions=["ativar_emergencia","obs_automatico","abrir_obs","conectar_obs"]
+        if self.managed_four():
+            actions.append("desativar_emergencia")
+        return actions
 
     def emergency_observed(self):
         p,a,_=self.presentation()
@@ -117,11 +127,36 @@ class NativeBackend:
                     if not self.hold:
                         self.store.set_setting("hold",True)
                         self.store.sync_publications()
-                    return "verificado" if self.emergency_observed() else "incerto"
+                if self.managed_four() and self.s.obs._enabled:
+                    from .obs_four import SCENES
+                    self.c.resume(self.c.revision)
+                    result=self.c.step(self.c.revision,"emergencia",SCENES["emergencia"])
+                    if result!="observed":return "incerto"
+                return "verificado" if self.emergency_observed() else "incerto"
+            if action=="desativar_emergencia":
+                if not self.managed_four() or not self.s.obs._enabled:return "rejected"
+                from .obs_four import SCENES
+                with self.store.lock:
+                    if self.revision()!=expected:return "stale"
+                    # Choose the normal target without releasing the safety gate.
+                    p=presentation(self.store.events(limit=None),datetime.now(TZ),
+                        self.store.setting("publishing"),False)
+                    phase={"closed":"encerrada","waiting":"espera","results":"resultados"}.get(self.store.screen_mode(),p["phase"])
+                self.c.resume(self.c.revision)
+                if self.c.step(self.c.revision,phase,SCENES[phase])!="observed":
+                    return "incerto"
+                with self.store.lock:
+                    if self.hold:
+                        self.store.set_setting("hold",False)
+                        self.store.sync_publications()
+                return "verificado" if not self.hold else "incerto"
             if action!="obs_automatico":return "rejected"
             if self.obs_mode()=="automatico":return "verificado" if self.revision()==expected else "stale"
             old=self.s.obs_manual_scene
-            if old is None or self.obs_mode()!="manual" or not self.s.obs._enabled:
+            if not self.s.obs._enabled:return "incerto"
+            if self.managed_four():
+                if not self.s.obs.status().get("connected"):return "incerto"
+            elif old is None or self.obs_mode()!="manual":
                 return "incerto"
             _,_,phase=self.presentation()
             name=self.s.obs.config.get("scene_map",{}).get(phase)
