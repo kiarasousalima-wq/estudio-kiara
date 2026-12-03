@@ -56,7 +56,8 @@ final class PcRemotePanel {
    a.ui.post(()->{if(closed)return;busy=false;status.setText(text);controls();a.ui.removeCallbacks(refreshTask);if(client!=null)a.ui.postDelayed(refreshTask,10000);});
   });
  }
- private final Runnable refreshTask=()->{if(!closed&&!busy&&a.active&&!a.testMode&&client!=null)read();};
+ private final Runnable refreshTask=this::refreshPeriodic;
+ private void refreshPeriodic(){if(!closed&&!busy&&a.active&&!a.testMode&&client!=null)read();}
  private String readState()throws Exception{
   observed=client.status();return "PC autenticado • Emergência: "+(observed.hold?"ativa":"não ativa")+" • OBS: "+observed.obs+(observed.hold&&!observed.canRelease?" • Libere a pausa no PC.":"")+(observed.obs.equals("automatico")?" • OBS já no modo automático.":observed.obs.equals("incerto")?" • Estado incerto: confira ou recupere o automático.":"");
  }
