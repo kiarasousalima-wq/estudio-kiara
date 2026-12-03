@@ -304,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/obs":
             try:
                 with self.server.obs_coordinator.lock:
-                    return self._json(200, {**self.server.obs.status(), **self.server.obs_credentials.status(), "automatic": self.server.obs_auto.snapshot()})
+                    return self._json(200, {**self.server.obs.status(panel_probe=True), **self.server.obs_credentials.status(), "automatic": self.server.obs_auto.snapshot()})
             except Exception as exc:
                 return self._json(200, {"connected": False, "error": str(exc)})
         if path in ("/", "/painel"):
