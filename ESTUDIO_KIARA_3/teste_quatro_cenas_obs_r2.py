@@ -36,7 +36,19 @@ with tempfile.TemporaryDirectory(prefix="Kiara R2 final BAT ") as d:
     client.request("CreateInput",{"sceneName":"KIARA - AO VIVO","inputName":"KIARA - Navegador","inputKind":"browser_source","inputSettings":{"url":"http://127.0.0.1:8815/live","width":1920,"height":1080},"sceneItemEnabled":True})
     client.request("SetInputMute",{"inputName":"KIARA - Navegador","inputMuted":True})
     client.request("SetCurrentProgramScene",{"sceneName":"Cena 2"})
-    legacy=client.request("GetSceneItemList",{"sceneName":"KIARA - AO VIVO"})["sceneItems"]
+    def stable_items(rows):
+        # OBS browser sources acquire sourceWidth/Height and calculated width/height
+        # asynchronously. Compare every configured property and item identity.
+        stable=[]
+        for row in rows:
+            item=dict(row)
+            transform=dict(item.get("sceneItemTransform",{}))
+            for key in ("sourceWidth","sourceHeight","width","height"):
+                transform.pop(key,None)
+            item["sceneItemTransform"]=transform
+            stable.append(item)
+        return stable
+    legacy=stable_items(client.request("GetSceneItemList",{"sceneName":"KIARA - AO VIVO"})["sceneItems"])
     legacy_settings=client.request("GetInputSettings",{"inputName":"KIARA - Navegador"})
     env={**os.environ,"APPDATA":os.environ["KIARA_OBS_TEST_CONFIG_ROOT"],
          "PATH":str(Path(os.environ["SystemRoot"])/"System32"),"PYTHONHOME":"invalid","PYTHONPATH":"invalid"}
@@ -78,14 +90,14 @@ with tempfile.TemporaryDirectory(prefix="Kiara R2 final BAT ") as d:
                 for name in SCENES.values():
                     items=client.request("GetSceneItemList",{"sceneName":name})["sceneItems"]
                     assert len(items)==1 and items[0]["sourceName"]==SOURCE and items[0]["sceneItemEnabled"] is True
-                assert client.request("GetSceneItemList",{"sceneName":"KIARA - AO VIVO"})["sceneItems"]==legacy
+                assert stable_items(client.request("GetSceneItemList",{"sceneName":"KIARA - AO VIVO"})["sceneItems"])==legacy
                 assert client.request("GetInputSettings",{"inputName":"KIARA - Navegador"})==legacy_settings
                 assert len([i for i in client.request("GetInputList")["inputs"] if i["inputName"]==SOURCE])==1
             check_composition()
             assert local("/api/obs/prepare-output",{"confirm":"PREPARAR KIARA","use_local_config":True},admin)[0]==200
             check_composition()
             assert local("/api/obs/config",{"scene_map":dict.fromkeys(SCENES,"Cena 2")},admin)[0]==400
-            original=client.request("GetSceneItemList",{"sceneName":scene})["sceneItems"]
+            original=stable_items(client.request("GetSceneItemList",{"sceneName":scene})["sceneItems"])
             assert len(original)==1
             source=original[0]["sourceName"]
             assert client.request("GetInputSettings",{"inputName":source})["inputSettings"]["url"]==base+"/live"
@@ -128,7 +140,7 @@ with tempfile.TemporaryDirectory(prefix="Kiara R2 final BAT ") as d:
             assert not local("/api/obs")[1]["connected"]
             assert command("conectar_obs")["effect"]=="conectado"
             assert local("/api/obs")[1]["config"]["port"]==4465
-            assert client.request("GetSceneItemList",{"sceneName":scene})["sceneItems"]==original
+            assert stable_items(client.request("GetSceneItemList",{"sceneName":scene})["sceneItems"])==original
             assert "desativar_emergencia" in https("/operacao/estado",token=token)[1]["actions"]
             def wait_phase(phase):
                 deadline=time.monotonic()+20
@@ -161,6 +173,15 @@ with tempfile.TemporaryDirectory(prefix="Kiara R2 final BAT ") as d:
             assert command("ativar_emergencia")["status"]=="verificado"
             wait_phase("emergencia")
             check_composition()
+            # A foreign composition referencing the managed source must block
+            # re-preparation without altering either composition.
+            foreign_id=client.request("CreateSceneItem",{"sceneName":"Cena 2","sourceName":SOURCE,"sceneItemEnabled":True})["sceneItemId"]
+            foreign=stable_items(client.request("GetSceneItemList",{"sceneName":"Cena 2"})["sceneItems"])
+            assert local("/api/obs/prepare-output",{"confirm":"PREPARAR KIARA","use_local_config":True},admin)[0]==400
+            assert stable_items(client.request("GetSceneItemList",{"sceneName":"Cena 2"})["sceneItems"])==foreign
+            check_composition()
+            client.request("RemoveSceneItem",{"sceneName":"Cena 2","sceneItemId":foreign_id})
+            print("PASS foreign composition collision rejected, unchanged",flush=True)
             assert local("/api/mobile/revoke",{"confirm":"REVOGAR"},admin)[0]==200
             assert https("/operacao/estado",token=token)[0]==403
             assert local("/api/mobile/stop",{},admin)[0]==200
