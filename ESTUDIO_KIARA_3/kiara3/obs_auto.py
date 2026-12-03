@@ -37,11 +37,18 @@ class AutoOBS:
             self.s.stop_event.wait(6 if self.state["phase"]=="conectado" else 12)
 
     def prepare_r2(self,obs,c):
-        from .obs_four import SCENES,prepare_four,apply_map
+        from .obs_four import SCENES,prepare_four,apply_map,verify_server
         mapping=obs.config["scene_map"]
-        if self.state["source"]=="pronta" and mapping==SCENES:
-            self.set_state("conectado","OBS conectado; quatro cenas Kiara preparadas.","pronta")
-            return
+        if mapping==SCENES:
+            try:
+                verify_server(self.s)
+            except Exception:
+                if self.state["source"]=="pronta":
+                    self.prepare_attempted=False
+                self.set_state("conectado","Composição incompleta. Preparação requer OBS sem saídas ativas.","revisar")
+            else:
+                self.set_state("conectado","OBS conectado; quatro cenas Kiara preparadas.","pronta")
+                return
         if self.prepare_attempted:
             return
         if c.snapshot()[1] is not None:
