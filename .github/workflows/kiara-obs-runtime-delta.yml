@@ -1,0 +1,47 @@
+name: Kiara - delta privado da candidata OBS aprovada
+on:
+  push:
+    branches: [auditoria/obs-pacote-20261203]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exportar apenas arquivos runtime alterados e hashes
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib,json,subprocess,zipfile
+          base='51a05b1be9a39ad97b932a3b81d9468de2284309'
+          approved='95d674649547c987cbb685e44ac4fe8b74df1c69'
+          root='ESTUDIO_KIARA_3/'
+          files=['DIAGNOSTICO_KIARA_3.py','kiara3/obs_setup.py','kiara3/server.py','kiara3/sources.py','kiara3/static/live.js','kiara3/static/obs_control.js','kiara3/static/painel.html','kiara3/static/painel.js','kiara3/static/style.css','kiara3/stats.py']
+          diff=subprocess.check_output(['git','diff','--name-only',base,approved]).decode().splitlines()
+          runtime=[p[len(root):] for p in diff if p.startswith(root) and not p.startswith(root+'tests/')]
+          assert sorted(runtime)==sorted(files),(runtime,files)
+          records={}
+          def read(commit,p):
+              r=subprocess.run(['git','show',commit+':'+root+p],capture_output=True)
+              return r.stdout if r.returncode==0 else None
+          with zipfile.ZipFile('KIARA_OBS_RUNTIME_DELTA.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for p in files:
+                  old,new=read(base,p),read(approved,p)
+                  assert new is not None and old!=new,p
+                  assert (old is None)==(p=='kiara3/obs_setup.py'),p
+                  records[p]={'base_sha256':hashlib.sha256(old).hexdigest() if old is not None else None,'sha256':hashlib.sha256(new).hexdigest(),'size':len(new)}
+                  z.writestr('runtime/'+p,new)
+              z.writestr('DELTA.json',json.dumps({'base':base,'approved':approved,'files':records},indent=2))
+          print(hashlib.sha256(open('KIARA_OBS_RUNTIME_DELTA.zip','rb').read()).hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_OBS_RUNTIME_DELTA
+          path: KIARA_OBS_RUNTIME_DELTA.zip
+          if-no-files-found: error
