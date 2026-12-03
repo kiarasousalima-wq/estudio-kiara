@@ -7,8 +7,9 @@ permissions:
 jobs:
   regression:
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-latest]
+        os: [windows-2025, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
