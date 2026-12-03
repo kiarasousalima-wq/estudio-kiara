@@ -10,7 +10,7 @@ import java.util.concurrent.*;
 final class PcRemotePanel {
  final MainActivity a;final Dialog d;final PcPairingVault vault;
  final ExecutorService worker=Executors.newSingleThreadExecutor();
- final TextView status;final EditText code;final Button pair,read,openObs,emergency,auto,forget,exit;
+ final TextView status;final EditText code;final Button pair,read,openObs,connectObs,emergency,auto,forget,exit;
  volatile boolean closed;boolean busy;volatile PcRemoteClient client;volatile PcRemoteClient.Status observed;
  interface Job{String run()throws Exception;}
  PcRemotePanel(MainActivity activity){
@@ -23,6 +23,7 @@ final class PcRemotePanel {
   pair=button(layout,"Parear",this::pair);
   read=button(layout,"Consultar estado real",this::read);
   openObs=button(layout,"Abrir OBS Studio no PC",()->ask(PcRemoteClient.OPEN_OBS));
+  connectObs=button(layout,"Conectar Kiara ao OBS",()->ask(PcRemoteClient.CONNECT_OBS));
   emergency=button(layout,"Ativar emergência no PC",()->ask(PcRemoteClient.EMERGENCY));
   auto=button(layout,"Retomar OBS automático",()->ask(PcRemoteClient.AUTO));
   forget=button(layout,"Esquecer pareamento neste aparelho",this::forget);
@@ -37,6 +38,7 @@ final class PcRemotePanel {
   boolean ready=!busy&&!closed&&a.active&&!a.testMode,paired=client!=null;
   code.setEnabled(ready&&!paired);pair.setEnabled(ready&&!paired);read.setEnabled(ready&&paired);
   openObs.setEnabled(ready&&paired&&observed!=null&&observed.canOpenObs);
+  connectObs.setEnabled(ready&&paired&&observed!=null&&observed.canConnectObs);
   emergency.setEnabled(ready&&paired&&observed!=null&&!observed.hold);
   auto.setEnabled(ready&&paired&&observed!=null&&"manual".equals(observed.obs));
   forget.setEnabled(ready);exit.setEnabled(!busy);d.setCancelable(!busy);
@@ -46,7 +48,7 @@ final class PcRemotePanel {
   worker.submit(()->{
    String message;try{message=job.run();}catch(Exception ex){observed=null;
     String reason=ex.getMessage();
-    message="OBS Studio não encontrado na instalação do PC.".equals(reason)||"O PC não conseguiu confirmar a abertura do OBS Studio.".equals(reason)?reason:failure;
+    message="OBS Studio não encontrado na instalação do PC.".equals(reason)||"O PC não conseguiu confirmar a abertura do OBS Studio.".equals(reason)||"A senha WebSocket do OBS precisa ser informada uma vez no painel do PC.".equals(reason)||"Ative o servidor WebSocket do OBS no PC e confira a porta 4455.".equals(reason)||"O PC não conseguiu conectar o Kiara ao OBS.".equals(reason)?reason:failure;
    }
    final String text=message;
    a.ui.post(()->{if(closed)return;busy=false;status.setText(text);controls();});
@@ -62,14 +64,15 @@ final class PcRemotePanel {
  private void read(){
   observed=null;run(()->{
    observed=client.status();return "PC autenticado • Emergência: "+(observed.hold?"ativa":"não ativa")+" • OBS: "+observed.obs
-      +(observed.canOpenObs?" • Abrir OBS disponível":" • Atualize o módulo PC para abrir OBS pelo celular");
+      +(observed.canOpenObs?" • Abrir OBS disponível":" • Atualize o módulo PC para abrir OBS pelo celular")
+      +(observed.canConnectObs?" • Conectar Kiara ao OBS disponível":"");
   },"Estado não confirmado. Confira o painel do PC, rede e pareamento. Nenhum comando enviado.");
  }
  private void ask(String action){
   if(busy||closed||observed==null||a.testMode||!a.active)return;
-  boolean hold=PcRemoteClient.EMERGENCY.equals(action),launch=PcRemoteClient.OPEN_OBS.equals(action);
-  new AlertDialog.Builder(a).setTitle(launch?"Abrir OBS Studio no PC?":hold?"Ativar emergência real?":"Retomar OBS automático?")
-   .setMessage(launch?"O PC abrirá o OBS Studio, sem iniciar transmissão ou gravação.":hold?"A transmissão real pode ser interrompida. A retomada da emergência será feita no PC.":"O PC retomará o controle automático das cenas. Confira o estado da transmissão.")
+  boolean hold=PcRemoteClient.EMERGENCY.equals(action),launch=PcRemoteClient.OPEN_OBS.equals(action),connect=PcRemoteClient.CONNECT_OBS.equals(action);
+  new AlertDialog.Builder(a).setTitle(launch?"Abrir OBS Studio no PC?":connect?"Conectar Kiara ao OBS?":hold?"Ativar emergência real?":"Retomar OBS automático?")
+   .setMessage(launch?"O PC abrirá o OBS Studio, sem iniciar transmissão ou gravação.":connect?"O PC conectará o Kiara ao servidor WebSocket do OBS. Isso não inicia transmissão ou gravação.":hold?"A transmissão real pode ser interrompida. A retomada da emergência será feita no PC.":"O PC retomará o controle automático das cenas. Confira o estado da transmissão.")
    .setNegativeButton("Cancelar",null).setPositiveButton("Confirmar operação real",(x,y)->{
     if(closed||busy||!a.active||a.testMode)return;
     observed=null;run(()->{
@@ -77,8 +80,9 @@ final class PcRemotePanel {
      if(closed||Thread.currentThread().isInterrupted())return "Confirmação cancelada; nenhum comando final enviado.";
      String effect=current.confirm(ticket);
      if(launch)return "ja_aberto".equals(effect)?"OBS Studio já estava aberto no PC.":"OBS Studio iniciado no PC. Confira a janela do OBS.";
+     if(connect)return "Kiara conectado ao OBS no PC. Consulte o estado real para conferir o modo das cenas.";
      return "Operação verificada pelo PC. Consulte novamente o estado real.";
-    },launch?"O PC não confirmou a abertura do OBS. Confira a instalação do OBS no PC e atualize o estado antes de tentar novamente.":"Operação não confirmada. Não repita automaticamente: confira o OBS e o painel do PC antes de outra operação.");
+    },launch?"O PC não confirmou a abertura do OBS. Confira a instalação do OBS no PC e atualize o estado antes de tentar novamente.":connect?"A conexão Kiara → OBS não foi confirmada. Confira a mensagem e o painel do PC antes de tentar novamente.":"Operação não confirmada. Não repita automaticamente: confira o OBS e o painel do PC antes de outra operação.");
    }).show();
  }
  private void forget(){
