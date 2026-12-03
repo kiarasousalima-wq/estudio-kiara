@@ -132,6 +132,11 @@ class KiaraServer(ThreadingHTTPServer):
             with c.lock:
                 revision, manual = c.snapshot()
                 scene_map = dict(self.obs.config.get("scene_map", {}))
+                from .obs_four import SCENES
+                managed = bool(getattr(self,"release_identity",None)) and scene_map==SCENES
+                if managed and self.store.setting("hold") and manual is not None:
+                    c.resume(revision)
+                    revision,manual=c.snapshot()
                 if not self.obs._enabled:
                     last_phase = None
                     self.obs_sync_status = {"status": "desconectado"}
@@ -429,6 +434,14 @@ class Handler(BaseHTTPRequestHandler):
                     previous_url = self.server.obs.config["url"]
                     previous_password = self.server.obs._password
                     out = connect_and_prepare(self.server, data["use_local_config"])
+                    if getattr(self.server,"release_identity",None):
+                        from .obs_four import apply_map
+                        out=apply_map(self.server,out)
+                        self.server.obs_auto.prepare_attempted=True
+                        self.server.obs_auto.set_state("conectado","Quatro cenas Kiara verificadas.","pronta")
+                        if previous_url != self.server.obs.config["url"] or previous_password != self.server.obs._password:
+                            self.server.obs_credentials.forget()
+                        return self._json(200,out)
                     name = out["scene"]
                     safe_config = self.server.obs.config.copy()
                     if not any(safe_config["scene_map"].values()):
@@ -450,6 +463,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/obs/setup-single-scene":
                 # Explicit local setup only. Never infer a map when opening a panel,
                 # never overwrite a custom map, never create or switch OBS scenes.
+                if getattr(self.server,"release_identity",None):
+                    raise ValueError("R2 usa quatro cenas. Use Preparar quatro cenas.")
                 if data != {"confirm": "USAR CENA UNICA"}:
                     raise ValueError("Confirme o uso da mesma cena nas quatro fases.")
                 c = self.server.obs_coordinator
@@ -483,6 +498,13 @@ class Handler(BaseHTTPRequestHandler):
                     c.invalidate()
                     self.server.obs_sync_status = {"status": "retomando"}
                     try:
+                        if getattr(self.server,"release_identity",None) and "scene_map" in data:
+                            from .obs_four import SCENES
+                            if data["scene_map"]!=SCENES:
+                                raise ValueError("Mapa R2 exige as quatro cenas dedicadas. Use Preparar quatro cenas.")
+                            status=self.server.obs.status()
+                            if not status.get("connected") or not set(SCENES.values()).issubset(status.get("scenes",[])):
+                                raise ValueError("Quatro cenas OBS ainda não confirmadas.")
                         previous_url = self.server.obs.config["url"]
                         safe_config = self.server.obs.configure(data)
                         if safe_config["url"] != previous_url or "password" in data:
@@ -606,6 +628,8 @@ def _run(args,identity):
             server.obs_auto.start()
         if not args.offline:
             server.start_poller()
+        elif identity and args.obs_auto_only:
+            threading.Thread(target=server._sync_scenes,daemon=True,name="kiara-obs-offline-sync").start()
         print(f"Palpites Hoje da Kiara {__version__}: http://127.0.0.1:{args.port}/painel")
         print(f"Fonte OBS (1920x1080): http://127.0.0.1:{args.port}/live")
         server.serve_forever(poll_interval=0.5)
