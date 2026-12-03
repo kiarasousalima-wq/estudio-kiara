@@ -1,0 +1,92 @@
+name: R2 - OBS fechado e reconexao real
+on:
+  push:
+    branches: [auditoria/r2-obs-abertura-reconexao]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Montar runtime oficial independente
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $runtime=Join-Path $env:RUNNER_TEMP 'python_R2'
+          $zip=Join-Path $env:RUNNER_TEMP 'python-3.12.10-embed-amd64.zip'
+          curl.exe --fail --location --retry 2 --output "$zip" 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $runtime
+          if ((Get-AuthenticodeSignature (Join-Path $runtime 'python.exe')).Status -ne 'Valid') { throw 'Python signature invalid' }
+          python -m pip install --only-binary=:all: --target "$runtime\Lib\site-packages" -r ESTUDIO_KIARA_3/requirements-core.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Dependencies failed' }
+          @('python312.zip','.', '..','Lib\site-packages') | Set-Content -Encoding ascii (Join-Path $runtime 'python312._pth')
+          & "$runtime\python.exe" -c "import pypdf,cryptography,websockets,sqlite3;print('Portable runtime OK')"
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime imports failed' }
+          python ESTUDIO_KIARA_3/empacotar_r2.py "$runtime"
+          if ($LASTEXITCODE -ne 0) { throw 'Package failed' }
+      - name: Abrir o BAT real em pasta limpa sem dados e sem ambiente global
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python ESTUDIO_KIARA_3/teste_abertura_r2.py
+          if ($LASTEXITCODE -ne 0) { throw 'Clean opening failed' }
+      - name: Validar leitura local e conexão OBS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PYTHONPATH="$env:GITHUB_WORKSPACE\ESTUDIO_KIARA_3"
+          python -m unittest discover -s ESTUDIO_KIARA_3/tests -p test_obs_auto_r2.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Local auto tests failed' }
+          node --check ESTUDIO_KIARA_3/kiara3/static/obs_control.js
+          if ($LASTEXITCODE -ne 0) { throw 'JavaScript failed' }
+      - name: OBS portátil oficial e autenticação automática pelo BAT
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pf = Join-Path $env:RUNNER_TEMP 'kiara-obs-r2-programfiles'
+          $root = Join-Path $pf 'obs-studio'
+          $zip = Join-Path $env:RUNNER_TEMP 'OBS-Studio-30.0.2.zip'
+          curl.exe --fail --location --retry 2 --output "$zip" 'https://github.com/obsproject/obs-studio/releases/download/30.0.2/OBS-Studio-30.0.2.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          if ((Get-Item $zip).Length -ne 149709403) { throw 'Unexpected archive length' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne '960c98edcafeb07a34086cda1791fb8993c8000606b2e4c5171cadcdeb0e6672') { throw 'Archive hash mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $root
+          $exe = Get-ChildItem -LiteralPath $root -Filter obs64.exe -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw 'Portable executable missing' }
+          if ((Get-AuthenticodeSignature -FilePath $exe.FullName).Status -ne 'Valid') { throw 'OBS signature not validated' }
+          $base = $exe.Directory.Parent.Parent.FullName
+          if ($base -ne $root) { throw 'Unexpected portable OBS layout' }
+          New-Item -ItemType File -Force (Join-Path $base 'portable_mode.txt') | Out-Null
+          $env:ProgramW6432 = $pf
+          $env:KIARA_TEST_OBS_EXE = $exe.FullName
+          $config = Join-Path $base 'config/obs-studio'
+          New-Item -ItemType Directory -Force $config | Out-Null
+          $env:KIARA_OBS_TEST_CONFIG_ROOT = Join-Path $base 'config'
+          $env:KIARA_TEST_OBS_PASSWORD = python -c "import secrets; print(secrets.token_urlsafe(24))"
+          Write-Host "::add-mask::$env:KIARA_TEST_OBS_PASSWORD"
+          @"
+          [General]
+          FirstRun=true
+          [OBSWebSocket]
+          FirstLoad=false
+          ServerEnabled=true
+          ServerPort=4465
+          AlertsEnabled=false
+          AuthRequired=true
+          ServerPassword=$env:KIARA_TEST_OBS_PASSWORD
+          "@ | Set-Content -LiteralPath (Join-Path $config 'global.ini') -Encoding ascii
+          python -m pip install -r ESTUDIO_KIARA_3/requirements-core.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Test client dependencies failed' }
+          if (Get-Process obs64 -ErrorAction SilentlyContinue) { throw 'Runner already has OBS open' }
+          try {
+            python -u ESTUDIO_KIARA_3/teste_obs_reabertura_r2.py
+            if ($LASTEXITCODE -ne 0) { throw 'Real OBS cold launch/reconnection failed' }
+          } finally {
+            Get-Process obs64 -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe.FullName } | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
