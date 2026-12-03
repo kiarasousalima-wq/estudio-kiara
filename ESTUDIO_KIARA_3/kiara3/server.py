@@ -544,6 +544,7 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--isolated-r2", action="store_true")
     parser.add_argument("--offline", action="store_true", help="Diagnóstico local sem consultas externas")
+    parser.add_argument("--obs-auto-only", action="store_true", help="Diagnóstico local de OBS sem fontes externas")
     parser.add_argument("--data", type=Path, default=Path(__file__).resolve().parents[1] / "dados")
     parser.add_argument("--mobile-host", help="IPv4 privado: habilitar servico Mobile operacional, bloqueado por padrao")
     args = parser.parse_args(argv)
@@ -601,9 +602,9 @@ def _run(args,identity):
     try:
         if args.mobile_host:
             server.mobile_admin.start(args.mobile_host)
+        if identity and (not args.offline or args.obs_auto_only):
+            server.obs_auto.start()
         if not args.offline:
-            if identity:
-                server.obs_auto.start()
             server.start_poller()
         print(f"Palpites Hoje da Kiara {__version__}: http://127.0.0.1:{args.port}/painel")
         print(f"Fonte OBS (1920x1080): http://127.0.0.1:{args.port}/live")

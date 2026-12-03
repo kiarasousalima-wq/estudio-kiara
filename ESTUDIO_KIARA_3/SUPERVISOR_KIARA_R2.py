@@ -25,6 +25,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--offline",action="store_true")
     parser.add_argument("--no-browser",action="store_true")
+    parser.add_argument("--obs-auto-only",action="store_true")
     args=parser.parse_args()
     if (ROOT/"PACOTE_ISOLADO_R2.json").is_file():
         from kiara3.build_identity import verify_package
@@ -51,7 +52,7 @@ def main():
         ident=expected(ROOT,run)
         env={k:v for k,v in os.environ.items() if k not in {"PYTHONPATH","PYTHONHOME","KIARA_OBS_PASSWORD","KIARA_WHISPER_MODEL"}}
         env.update(KIARA_R2_RUN_ID=run,PYTHONNOUSERSITE="1")
-        child=subprocess.Popen([sys.executable,"-E","-s","-m","kiara3.server","--isolated-r2","--port",str(PORT),"--data",str(ROOT/"dados")]+(["--offline"] if args.offline else []),cwd=ROOT,env=env)
+        child=subprocess.Popen([sys.executable,"-E","-s","-m","kiara3.server","--isolated-r2","--port",str(PORT),"--data",str(ROOT/"dados")]+(["--offline"] if args.offline else [])+(["--obs-auto-only"] if args.obs_auto_only else []),cwd=ROOT,env=env)
         log(f"Processo próprio iniciado PID {child.pid}; endereço http://127.0.0.1:{PORT}/painel")
         ready=False
         misses=0
