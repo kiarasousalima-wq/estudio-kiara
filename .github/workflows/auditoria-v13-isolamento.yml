@@ -1,0 +1,27 @@
+name: V13 - identidade e isolamento
+on:
+  push:
+    branches: [auditoria/v13-isolamento-20261203]
+permissions:
+  contents: read
+jobs:
+  regressao:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ESTUDIO_KIARA_3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements-core.txt 'Pillow>=10.4,<13' reportlab
+      - run: python -m unittest discover -s tests -q
+      - run: node tests/test_live_screens.cjs
+      - run: node tests/test_waiting_federal.cjs
+      - run: node tests/test_live_polling.cjs

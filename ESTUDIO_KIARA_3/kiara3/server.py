@@ -195,6 +195,8 @@ class Handler(BaseHTTPRequestHandler):
         body = path.read_bytes()
         if replace_token:
             body = body.replace(b"__KIARA_TOKEN__", self.server.token.encode())
+            if getattr(self.server,"release_identity",None):
+                body = body.replace(b"Palpites Hoje da Kiara 4.2.1",b"Palpites Hoje da Kiara V13").replace(b"<span>4.2</span>",b"<span>V13</span>").replace(b"127.0.0.1:8790/live",b"127.0.0.1:8813/live")
         self.send_response(200)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         # Local assets change at every update; caching the previous version leaves
@@ -241,10 +243,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/healthz":
-            return self._json(200, {"ok": True, "version": __version__})
+            return self._json(200, {"ok": True, "version": __version__, **(getattr(self.server,"release_identity",None) or {})})
         if path == "/api/state":
             return self._json(200, self._state())
         if path == "/api/update":
+            if getattr(self.server,"release_identity",None):
+                return self._json(200,{"installed":"V13","error":"Atualização por pacote identificado; atualizador antigo desativado."})
             try:
                 from . import updater
                 info = updater.check(Path(__file__).resolve().parent.parent)
@@ -535,11 +539,26 @@ class Handler(BaseHTTPRequestHandler):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=f"Palpites Hoje da Kiara {__version__}")
     parser.add_argument("--port", type=int, default=8790)
+    parser.add_argument("--isolated-v13", action="store_true")
     parser.add_argument("--data", type=Path, default=Path(__file__).resolve().parents[1] / "dados")
     parser.add_argument("--mobile-host", help="IPv4 privado: habilitar servico Mobile operacional, bloqueado por padrao")
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("Porta inválida")
+    if args.isolated_v13:
+        from .build_identity import PORT, expected, legacy_guards
+        if args.port != PORT:
+            parser.error("V13 usa a porta exclusiva 8813.")
+        root=Path(__file__).resolve().parents[1]
+        if args.data.resolve() != (root/"dados").resolve():
+            parser.error("V13 não pode usar dados de outra instalação.")
+        identity=expected(root,os.environ.get("KIARA_V13_RUN_ID"))
+        with legacy_guards():
+            return _run(args,identity)
+    return _run(args,None)
+
+
+def _run(args,identity):
     config_path = Path(__file__).resolve().parents[1] / "config.json"
     config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
     if not config.get("schedule_initialized") and not config.get("agenda", {}).get("weekly"):
@@ -556,7 +575,12 @@ def main(argv=None):
     if changed_sources:
         persist_config(config_path, config)
     store = Store(args.data / "kiara.sqlite3")
-    server = KiaraServer(("127.0.0.1", args.port), store, config, config_path)
+    try:
+        server = KiaraServer(("127.0.0.1", args.port), store, config, config_path)
+    except Exception:
+        store.close()
+        raise
+    server.release_identity=identity
     try:
         if args.mobile_host:
             server.mobile_admin.start(args.mobile_host)
