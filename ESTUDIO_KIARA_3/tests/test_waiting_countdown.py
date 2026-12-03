@@ -7,7 +7,7 @@ class WaitingCountdownTests(unittest.TestCase):
   script=Path(__file__).resolve().parents[1]/'kiara3/static/live.js'
   harness=r'''
 const vm=require('vm'),fs=require('fs'),assert=require('assert/strict');const els={};
-const ctx={Intl,Date,console,setInterval(){},fetch(){return new Promise(()=>{})},document:{getElementById(id){return els[id]??={textContent:'',innerHTML:'',querySelector(){return null}}}}};vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
+const ctx={Intl,Date,console,AbortController,setTimeout(){return 1},clearTimeout(){},setInterval(){},fetch(){return new Promise(()=>{})},document:{getElementById(id){return els[id]??={textContent:'',innerHTML:'',querySelector(){return null}}}}};vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 const event=(game,time)=>({game,label:game+' '+time,draw_at:'2026-11-29T'+time+':00-03:00'});
 const rio=event('rio','11:00'),look=event('look','11:20'),canceled={...event('federal','10:57'),canceled_at:'2026-11-29T10:50:00-03:00'};
 const s={now:'2026-11-29T10:55:00-03:00',screen_mode:'waiting',focus_game:'auto',events:[look,rio,canceled],historical_results:[],external_rankings:{},top5:{},presentation:{phase:'resultados',events:[rio],next:look}};
