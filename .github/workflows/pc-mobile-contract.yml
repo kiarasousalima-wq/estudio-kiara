@@ -1,0 +1,44 @@
+name: Kiara PC Mobile - regressao isolada
+on:
+  push:
+    branches: [mobile/ensaio-0.2-421]
+    paths:
+      - 'ESTUDIO_KIARA_3/**'
+      - '.github/workflows/pc-mobile-contract.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ESTUDIO_KIARA_3/**'
+      - '.github/workflows/pc-mobile-contract.yml'
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r ESTUDIO_KIARA_3/requirements-core.txt 'Pillow>=10.4,<13' reportlab
+      - name: Regressao completa do servidor local
+        working-directory: ESTUDIO_KIARA_3
+        run: python -m unittest discover -s tests -q
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r ESTUDIO_KIARA_3/requirements-core.txt 'Pillow>=10.4,<13' reportlab
+      - name: OBS, coordenador, identidade e rede Mobile Windows
+        working-directory: ESTUDIO_KIARA_3
+        run: |
+          python -m unittest discover -s tests -p test_obs_credentials.py -v
+          python -m unittest discover -s tests -p test_native_obs_coordinator.py -v
+          python -m unittest discover -s tests -p test_obs_single_scene_setup.py -v
+          python -m unittest discover -s tests -p test_mobile_windows_lan.py -v
+          python -m unittest discover -s tests -p test_obs_launcher.py -v

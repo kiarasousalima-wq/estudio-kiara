@@ -20,6 +20,9 @@ from .backup import make_backup
 from .core import TZ, historical_results, on_air, parse_time, presentation
 from .calendar import expand_calendar, reference_agenda, upgrade_reference_agenda
 from .obs import OBS
+from .obs_credentials import OBSCredentials
+from .obs_coordinator import ObsCoordinator
+from .mobile_admin import MobileAdmin
 from .sources import Poller, upgrade_default_sources
 from .stats import StatsFeed
 from .storage import Store
@@ -62,9 +65,12 @@ class KiaraServer(ThreadingHTTPServer):
         self.poller = Poller(store, config.get("sources", []))
         self.stats = StatsFeed()
         self.obs = OBS(config.get("obs", {}))
+        self.obs_credentials = OBSCredentials(Path(store.path).parent, self.obs)
         self.stop_event = threading.Event()
         self.obs_sync_status = {"status": "desativado"}
         self.obs_manual_scene = None
+        self.obs_coordinator = ObsCoordinator(self)
+        self.mobile_admin = MobileAdmin(self,Path(store.path).parent / 'mobile_operacional_v1')
         self.coordinator_status = {"status": "iniciando"}
         self.backup_status = {"status": "aguardando"}
         self.backup_dir = Path(store.path).parent / "backups"
@@ -118,52 +124,53 @@ class KiaraServer(ThreadingHTTPServer):
     def _sync_scenes(self):
         last_phase = None
         last_check = float("-inf")
+        last_revision = None
+        c = self.obs_coordinator
         while not self.stop_event.is_set():
-            scene_map = dict(self.obs.config.get("scene_map", {}))
-            if not self.obs._enabled:
-                last_phase = None
-                self.obs_sync_status = {"status": "desconectado"}
-                self.stop_event.wait(2)
-                continue
-            if not any(scene_map.values()):
-                last_phase = None
-                self.obs_sync_status = {"status": "desativado"}
-                self.stop_event.wait(2)
-                continue
-            if self.obs_manual_scene:
-                last_phase = None
-                self.stop_event.wait(2)
-                continue
-            events = self.store.events(limit=None)
-            now = datetime.now(TZ)
-            presented = presentation(events, now, self.store.setting("publishing"), self.store.setting("hold"))
-            selected = on_air(presented, now, self.store.focus_game())
-            screen_mode = self.store.screen_mode()
-            phase = "emergencia" if presented["phase"] == "emergencia" else (
-                "encerrada" if screen_mode == "closed" else "espera" if screen_mode == "waiting" else "resultados" if screen_mode == "results" else
-                presented["phase"])
-            name = scene_map.get(phase)
-            # A successful command is not proof of the current OBS scene after
-            # a restart. Recheck periodically while automatic control owns it.
-            if name and ((phase, name) != last_phase or time.monotonic() - last_check >= 10):
-                try:
-                    last_check = time.monotonic()
-                    status = self.obs.status()
-                    if not status.get("connected"):
-                        raise RuntimeError(status.get("error") or "OBS desconectado")
-                    if status.get("scene") != name:
-                        self.obs.scene(name)
-                    last_phase = (phase, name)
-                    self.obs_sync_status = {"status": "ok", "phase": phase, "scene": name}
-                except Exception as exc:
+            with c.lock:
+                revision, manual = c.snapshot()
+                scene_map = dict(self.obs.config.get("scene_map", {}))
+                if not self.obs._enabled:
                     last_phase = None
-                    self.obs_sync_status = {"status": "falha", "phase": phase, "detail": str(exc)[:160]}
+                    self.obs_sync_status = {"status": "desconectado"}
+                elif manual is not None:
+                    last_phase = None
+                elif not any(scene_map.values()):
+                    last_phase = None
+                    self.obs_sync_status = {"status": "desativado"}
+                else:
+                    with self.store.lock:
+                        events = self.store.events(limit=None)
+                        now = datetime.now(TZ)
+                        presented = presentation(events, now, self.store.setting("publishing"), self.store.setting("hold"))
+                        screen_mode = self.store.screen_mode()
+                    phase = "emergencia" if presented["phase"] == "emergencia" else (
+                        "encerrada" if screen_mode == "closed" else "espera" if screen_mode == "waiting" else "resultados" if screen_mode == "results" else
+                        presented["phase"])
+                    name = scene_map.get(phase)
+                    if name and ((phase, name) != last_phase or revision != last_revision or time.monotonic() - last_check >= 10):
+                        last_check = time.monotonic()
+                        result = c.step(revision, phase, name)
+                        last_phase = (phase, name) if result == "observed" else None
+                        last_revision = revision
+                    elif not name:
+                        last_phase = None
+                        self.obs_sync_status = {"status": "desativado"}
             self.stop_event.wait(2)
+
+    def control_revision(self):
+        """A process-local pair for future authenticated control tickets."""
+        with self.obs_coordinator.lock, self.store.lock:
+            return self.store.control_revision, self.obs_coordinator.revision
 
     def server_close(self):
         if hasattr(self, "stop_event"):
             self.stop_event.set()
-        super().server_close()
+        try:
+            if hasattr(self, "mobile_admin"):
+                self.mobile_admin.close()
+        finally:
+            super().server_close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -281,7 +288,8 @@ class Handler(BaseHTTPRequestHandler):
                                     "status": self.server.coordinator_status})
         if path == "/api/obs":
             try:
-                return self._json(200, self.server.obs.status())
+                with self.server.obs_coordinator.lock:
+                    return self._json(200, {**self.server.obs.status(), **self.server.obs_credentials.status()})
             except Exception as exc:
                 return self._json(200, {"connected": False, "error": str(exc)})
         if path in ("/", "/painel"):
@@ -302,6 +310,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": "Abra o painel local para operar"})
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self._json(415, {"error": "Envie JSON"})
+        if path.startswith("/api/mobile/") or path in {"/api/obs/remember", "/api/obs/forget"}:
+            if (self.client_address[0] != "127.0.0.1" or self.headers.get_all("Host") not in ([f"127.0.0.1:{port}"], [f"localhost:{port}"])
+                    or self.headers.get_all("X-Kiara-Token") != [self.server.token] or self.headers.get_all("Transfer-Encoding")
+                    or len(self.headers.get_all("Content-Length") or []) != 1):
+                return self._json(403, {"error": "Somente painel local"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
             limit = (28 * 1024 * 1024 if path == "/api/music" else
@@ -311,7 +324,16 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Objeto JSON esperado")
-            if path == "/api/capture/test":
+            if path.startswith("/api/mobile/"):
+                if size > 1024 or self.path != path:
+                    raise ValueError("Solicitação Mobile inválida.")
+                try:
+                    out = self.server.mobile_admin.dispatch(path.removeprefix("/api/mobile/"),data)
+                except ValueError:
+                    return self._json(400, {"error": "Ação ou confirmação Mobile inválida."})
+                except Exception:
+                    return self._json(503, {"error": "Mobile indisponível. Confira a rede privada, a instalação e a autorização local."})
+            elif path == "/api/capture/test":
                 out = recognition_test(data)
             elif path == "/api/production":
                 out = self.server.production.write(data)
@@ -374,36 +396,100 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/provisional/clear":
                 out = self.server.store.clear_provisional(data.get("event_id"), data.get("position"))
             elif path == "/api/settings":
-                self.server.store.set_setting(data.get("key"), data.get("value"))
+                with self.server.obs_coordinator.lock:
+                    self.server.store.set_setting(data.get("key"), data.get("value"))
                 out = {"ok": True}
             elif path == "/api/focus":
-                self.server.store.set_focus_game(data.get("game"))
+                with self.server.obs_coordinator.lock:
+                    self.server.store.set_focus_game(data.get("game"))
                 out = {"ok": True}
             elif path == "/api/screen":
-                self.server.store.set_screen_mode(data.get("mode"))
+                with self.server.obs_coordinator.lock:
+                    self.server.store.set_screen_mode(data.get("mode"))
                 out = {"ok": True}
+            elif path in {"/api/obs/remember", "/api/obs/forget"}:
+                if self.path != path or data != {"confirm": "LEMBRAR SENHA" if path.endswith("/remember") else "ESQUECER SENHA"}:
+                    raise ValueError("Confirmação local necessária.")
+                with self.server.obs_coordinator.lock, self.server.obs._lock:
+                    vault = self.server.obs_credentials
+                    out = vault.remember() if path.endswith("/remember") else vault.forget()
+            elif path == "/api/obs/setup-single-scene":
+                # Explicit local setup only. Never infer a map when opening a panel,
+                # never overwrite a custom map, never create or switch OBS scenes.
+                if data != {"confirm": "USAR CENA UNICA"}:
+                    raise ValueError("Confirme o uso da mesma cena nas quatro fases.")
+                c = self.server.obs_coordinator
+                with c.lock, self.server.obs._lock:
+                    status = self.server.obs.status()
+                    names = status.get("scenes", [])
+                    name = status.get("scene")
+                    if (status.get("connected") is not True or status.get("streaming") is not False
+                            or not isinstance(name, str) or not name.strip() or names != [name]):
+                        raise ValueError("É necessário OBS conectado, transmissão parada e exatamente uma cena existente.")
+                    previous = self.server.obs.config
+                    if any(previous.get("scene_map", {}).values()):
+                        raise ValueError("Mapa já configurado. Preserve as escolhas existentes.")
+                    safe_config = {**previous, "scene_map": dict.fromkeys(
+                        ("espera", "resultados", "emergencia", "encerrada"), name)}
+                    updated = {**self.server.config, "obs": safe_config}
+                    # Validate before writing; no credential is persisted.
+                    from .obs import OBS
+                    validated = OBS(safe_config).config
+                    updated["obs"] = validated
+                    if self.server.config_path:
+                        persist_config(self.server.config_path, updated)
+                    self.server.obs.configure(validated)
+                    self.server.config = updated
+                    c.invalidate()
+                    # Do not release manual ownership or emergency implicitly.
+                    out = {"ok": True, "config": validated, "scene": name}
             elif path in {"/api/obs/connect", "/api/obs/config"}:
-                safe_config = self.server.obs.configure(data)
-                updated = {**self.server.config, "obs": safe_config}
-                if self.server.config_path:
-                    persist_config(self.server.config_path, updated)
-                self.server.config = updated
-                out = self.server.obs.connect() if path.endswith("/connect") else {"ok": True, "config": safe_config}
+                c = self.server.obs_coordinator
+                with c.lock:
+                    c.invalidate()
+                    self.server.obs_sync_status = {"status": "retomando"}
+                    try:
+                        previous_url = self.server.obs.config["url"]
+                        safe_config = self.server.obs.configure(data)
+                        if safe_config["url"] != previous_url or "password" in data:
+                            if safe_config["url"] != previous_url and "password" not in data:
+                                self.server.obs._password = None
+                            self.server.obs_credentials.forget()
+                        updated = {**self.server.config, "obs": safe_config}
+                        if self.server.config_path:
+                            persist_config(self.server.config_path, updated)
+                        self.server.config = updated
+                        out = ({**self.server.obs.connect(), **self.server.obs_credentials.status()}
+                               if path.endswith("/connect") else {"ok": True, "config": safe_config})
+                    except Exception:
+                        self.server.obs_sync_status = {"status": "falha"}
+                        raise
             elif path == "/api/obs/disconnect":
-                self.server.obs_manual_scene = None
-                out = self.server.obs.disconnect()
-                self.server.obs_sync_status = {"status": "desconectado"}
+                c = self.server.obs_coordinator
+                with c.lock:
+                    c.invalidate()
+                    self.server.obs_manual_scene = None
+                    self.server.obs_sync_status = {"status": "retomando"}
+                    try:
+                        out = self.server.obs.disconnect()
+                        out.update(self.server.obs_credentials.forget())
+                        self.server.obs_sync_status = {"status": "desconectado"}
+                    except Exception:
+                        self.server.obs_sync_status = {"status": "falha"}
+                        raise
             elif path == "/api/obs/scene":
                 name = data.get("name")
-                if not isinstance(name, str):
+                if not isinstance(name, str) or not name.strip():
                     raise ValueError("Cena inválida")
-                self.server.obs.scene(name)
-                self.server.obs_manual_scene = name
-                self.server.obs_sync_status = {"status": "manual", "scene": name}
+                result = self.server.obs_coordinator.manual(name)
+                if result != "observed":
+                    return self._json(503, {"error": "Cena nao confirmada"})
                 out = {"ok": True}
             elif path == "/api/obs/auto":
-                self.server.obs_manual_scene = None
-                self.server.obs_sync_status = {"status": "retomando"}
+                c = self.server.obs_coordinator
+                with c.lock:
+                    if c.resume(c.revision) != "pending":
+                        return self._json(409, {"error": "Revisao obsoleta"})
                 out = {"ok": True}
             elif path == "/api/sources/poll":
                 self.server.poller.poll_once()
@@ -423,6 +509,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=f"Palpites Hoje da Kiara {__version__}")
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--data", type=Path, default=Path(__file__).resolve().parents[1] / "dados")
+    parser.add_argument("--mobile-host", help="IPv4 privado: habilitar servico Mobile operacional, bloqueado por padrao")
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("Porta inválida")
@@ -443,16 +530,20 @@ def main(argv=None):
         persist_config(config_path, config)
     store = Store(args.data / "kiara.sqlite3")
     server = KiaraServer(("127.0.0.1", args.port), store, config, config_path)
-    server.start_poller()
-    print(f"Palpites Hoje da Kiara {__version__}: http://127.0.0.1:{args.port}/painel")
-    print(f"Fonte OBS (1920x1080): http://127.0.0.1:{args.port}/live")
     try:
+        if args.mobile_host:
+            server.mobile_admin.start(args.mobile_host)
+        server.start_poller()
+        print(f"Palpites Hoje da Kiara {__version__}: http://127.0.0.1:{args.port}/painel")
+        print(f"Fonte OBS (1920x1080): http://127.0.0.1:{args.port}/live")
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
-        store.close()
+        try:
+            server.server_close()
+        finally:
+            store.close()
 
 
 if __name__ == "__main__":

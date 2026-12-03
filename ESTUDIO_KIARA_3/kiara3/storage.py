@@ -17,6 +17,7 @@ class Store:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self.control_revision = 0  # Process-local; never changes the database schema.
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self._top5_cache = {}
@@ -88,6 +89,7 @@ class Store:
         if key not in {"publishing", "hold"} or not isinstance(value, bool):
             raise ValueError("Configuração inválida")
         with self.lock, self.db:
+            self.control_revision += 1
             self.db.execute("UPDATE settings SET value=? WHERE key=?",
                             ("true" if value else "false", key))
             self._audit("configuracao", {"key": key, "value": value})
@@ -101,6 +103,7 @@ class Store:
         if game not in {"auto", *GAMES}:
             raise ValueError("Escolha Automático, Rio, Look ou Federal")
         with self.lock, self.db:
+            self.control_revision += 1
             self.db.execute("UPDATE settings SET value=? WHERE key='focus_game'", (game,))
             self._audit("foco_transmissao", {"game": game})
 
@@ -113,6 +116,7 @@ class Store:
         if mode not in {"auto", "waiting", "results", "closed"}:
             raise ValueError("Escolha Automático, Esperar, Resultados ou Encerrada")
         with self.lock, self.db:
+            self.control_revision += 1
             self.db.execute("UPDATE settings SET value=? WHERE key='screen_mode'", (mode,))
             self._audit("tela_transmissao", {"mode": mode})
 
