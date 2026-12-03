@@ -1,0 +1,43 @@
+name: Recuperacao R1 - abertura Windows sem migracao nem Python instalado
+on:
+  push:
+    branches: [recuperacao/pc-inicializacao-independente-20261203]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Montar runtime oficial independente
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $runtime=Join-Path $env:RUNNER_TEMP 'python_R1'
+          $zip=Join-Path $env:RUNNER_TEMP 'python-3.12.10-embed-amd64.zip'
+          curl.exe --fail --location --retry 2 --output "$zip" 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $runtime
+          if ((Get-AuthenticodeSignature (Join-Path $runtime 'python.exe')).Status -ne 'Valid') { throw 'Python signature invalid' }
+          python -m pip install --only-binary=:all: --target "$runtime\Lib\site-packages" -r ESTUDIO_KIARA_3/requirements-core.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Dependencies failed' }
+          @('python312.zip','.', '..','Lib\site-packages') | Set-Content -Encoding ascii (Join-Path $runtime 'python312._pth')
+          & "$runtime\python.exe" -c "import pypdf,cryptography,websockets,sqlite3;print('Portable runtime OK')"
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime imports failed' }
+          python ESTUDIO_KIARA_3/empacotar_r1.py "$runtime"
+          if ($LASTEXITCODE -ne 0) { throw 'Package failed' }
+      - name: Abrir o BAT real em pasta limpa sem dados e sem ambiente global
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python ESTUDIO_KIARA_3/teste_abertura_r1.py
+          if ($LASTEXITCODE -ne 0) { throw 'Clean opening failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KIARA_RECUPERACAO_R1_RUNTIME
+          path: ESTUDIO_KIARA_3/saida_r1/ESTUDIO_KIARA_RECUPERACAO_R1.zip
+          if-no-files-found: error
