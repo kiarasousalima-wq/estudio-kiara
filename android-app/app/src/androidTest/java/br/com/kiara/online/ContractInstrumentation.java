@@ -145,6 +145,7 @@ public final class ContractInstrumentation extends Instrumentation {
             check(!fake.status().hold&&"manual".equals(fake.status().obs)&&fake.status().canOpenObs&&fake.status().canConnectObs,"real status and supported action contract");
             boolean blocked=false;try{fake.prepare("arbitrary");}catch(Exception e){blocked=true;}
             check(blocked,"arbitrary actions denied");
+            check(PcRemoteClient.action(PcRemoteClient.CONNECT_OBS),"Kiara to OBS connection action allowed");
             PcRemoteClient.Ticket one=fake.prepare(PcRemoteClient.AUTO);fake.confirm(one);
             check(sends[0]==1,"one explicit confirmation");
             boolean replay=false;try{fake.confirm(one);}catch(Exception e){replay=true;}
