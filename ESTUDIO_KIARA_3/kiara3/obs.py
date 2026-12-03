@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import threading
 import time
 from urllib.parse import urlsplit
@@ -19,6 +20,7 @@ from urllib.parse import urlsplit
 
 PHASES = ("espera", "resultados", "emergencia", "encerrada")
 TIMEOUT = 2
+PANEL_TCP_TIMEOUT = 0.5
 
 
 class OBS:
@@ -100,14 +102,27 @@ class OBS:
             except Exception:
                 pass  # Closing a short-lived socket must not mask a safe result/error.
 
-    def _connect(self):
+    def _connect(self, *, panel_probe=False):
         if not self._enabled:
             raise RuntimeError("Controle OBS desconectado. Use Conectar para retomar.")
         try:
             from websockets.sync.client import connect
         except ImportError as exc:
             raise RuntimeError("Dependência OBS ausente. Instale com: python -m pip install -r requirements-obs.txt") from exc
-        ws = connect(self.config["url"], open_timeout=TIMEOUT, close_timeout=1)
+        if panel_probe:
+            # Only the local status display uses a short TCP deadline. Reuse the
+            # very same socket for WebSocket negotiation: no extra connection,
+            # no credentials sent until the original protocol handshake.
+            sock = socket.create_connection((self.config["host"], self.config["port"]),
+                                            timeout=PANEL_TCP_TIMEOUT)
+            try:
+                sock.settimeout(None)
+                ws = connect(self.config["url"], sock=sock, open_timeout=TIMEOUT, close_timeout=1)
+            except BaseException:
+                sock.close()
+                raise
+        else:
+            ws = connect(self.config["url"], open_timeout=TIMEOUT, close_timeout=1)
         try:
             hello = json.loads(ws.recv(timeout=TIMEOUT))
             if hello.get("op") != 0:
@@ -165,14 +180,14 @@ class OBS:
         return {"connected": False, "enabled": self._enabled, "scene": None, "scenes": [], "streaming": False,
                 "config": deepcopy(self.config), "password_configured": bool(password), "password_storage": "session"}
 
-    def status(self):
+    def status(self, *, panel_probe=False):
         with self._lock:
             status = self._base_status()
             if not self._enabled:
                 return status
             ws = None
             try:
-                ws = self._connect()
+                ws = self._connect(panel_probe=True) if panel_probe else self._connect()
                 scenes = self._exchange(ws, "GetSceneList")
                 stream = self._exchange(ws, "GetStreamStatus")
                 status.update(connected=True, scene=scenes.get("currentProgramSceneName"),
