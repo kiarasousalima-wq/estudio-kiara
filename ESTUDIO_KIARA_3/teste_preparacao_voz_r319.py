@@ -32,6 +32,10 @@ with tempfile.TemporaryDirectory(prefix="Kiara voz R319 ") as d:
         if not success:
             assert not (root/"voz_local/deps").exists()
             assert not (root/"modelos/whisper").exists()
+            run(root,"PREPARAR_VOZ_LOCAL.py","--dependencias",root,"--modelo",model,success=False)
+            assert not (root/"voz_local/deps").exists()
+            assert not (root/"modelos/whisper").exists()
+            assert hashes(root/"python_R2")==original
             continue
         assert hashes(root/"modelos/whisper")==original_model
         assert (root/"voz_local/deps/_kiara_voice_ready.json").is_file()
