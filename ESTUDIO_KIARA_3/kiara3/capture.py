@@ -152,8 +152,10 @@ def model_files_ok(path=MODEL_DIR):
 
 
 def capture_status():
+    from .voice_optional import activate
+    activate()
     pillow = importlib.util.find_spec("PIL") is not None
-    whisper = importlib.util.find_spec("faster_whisper") is not None
+    whisper = all(importlib.util.find_spec(name) is not None for name in ("faster_whisper", "av", "numpy", "ctranslate2"))
     tesseract = tesseract_path()
     local = model_files_ok()
     return {
