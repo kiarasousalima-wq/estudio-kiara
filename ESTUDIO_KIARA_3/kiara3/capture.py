@@ -180,6 +180,8 @@ def decode_payload(payload):
 
 
 def scan_image(raw):
+    from .voice_optional import activate
+    activate()
     if not importlib.util.find_spec("PIL"):
         raise CaptureError("OCR indisponível: instale Pillow com requirements-capture.txt.")
     engine = tesseract_path()
