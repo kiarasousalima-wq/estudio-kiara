@@ -19,6 +19,8 @@ def model_ok(path):
 
 def local_tree(source, destination):
     source=Path(source).resolve(strict=True)
+    if destination.resolve().is_relative_to(source):
+        raise ValueError("A origem de dependências não pode conter o destino.")
     if not source.is_dir():
         raise ValueError("Selecione uma pasta de dependências preparada.")
     destination.mkdir()
