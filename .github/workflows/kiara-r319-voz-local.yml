@@ -1,0 +1,39 @@
+name: R319 isolated optional voice setup
+on:
+  push:
+    branches: [auditoria/r319-voz-local-opcional]
+permissions:
+  contents: read
+jobs:
+  prepare-windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ESTUDIO_KIARA_3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Build disposable Windows runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $runtime=Join-Path $env:RUNNER_TEMP 'python_R319'
+          $zip=Join-Path $env:RUNNER_TEMP 'python-3.12.10-embed-amd64.zip'
+          curl.exe --fail --location --retry 2 --output "$zip" 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime download failed' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $runtime
+          if ((Get-AuthenticodeSignature (Join-Path $runtime 'python.exe')).Status -ne 'Valid') { throw 'Python signature invalid' }
+          $core=Join-Path $runtime 'Lib/site-packages'
+          python -m pip install --only-binary=:all: --no-compile --target "$core" -r requirements-core.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Core install failed' }
+          @('python312.zip','.', '..','Lib\site-packages') | Set-Content -Encoding ascii (Join-Path $runtime 'python312._pth')
+          $stage=Join-Path $env:RUNNER_TEMP 'kiara-r319-deps'
+          python -m pip install --only-binary=:all: --no-compile --target "$stage" -r requirements-capture.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Optional install failed' }
+          python empacotar_r2.py "$runtime"
+          if ($LASTEXITCODE -ne 0) { throw 'Package build failed' }
+          python -u teste_preparacao_voz_r319.py saida_r2/ESTUDIO_KIARA_RECUPERACAO_R2.zip "$stage"
+          if ($LASTEXITCODE -ne 0) { throw 'Preparation test failed' }
