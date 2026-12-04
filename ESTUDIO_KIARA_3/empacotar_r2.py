@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parent
 TOP="ESTUDIO_KIARA_RECUPERACAO_R2"
 runtime=Path(sys.argv[1])
 files={}
-for name in ("ABRIR_KIARA_R2.bat","SUPERVISOR_KIARA_R2.py","PACOTE_ISOLADO_R2.json","config.json","requirements-capture.txt"):
+for name in ("ABRIR_KIARA_R2.bat","SUPERVISOR_KIARA_R2.py","PACOTE_ISOLADO_R2.json","config.json","requirements-capture.txt","PREPARAR_VOZ_LOCAL.py"):
     files[name]=ROOT/name
 for p in (ROOT/"kiara3").rglob("*"):
     if p.is_file() and "__pycache__" not in p.parts and (p.suffix in (".py",".html",".css",".js") or p.parent.name=="media" and p.name in ("bingo.wav","encerramento.mp4","encerramento.webm")):
