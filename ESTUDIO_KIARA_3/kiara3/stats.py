@@ -105,16 +105,71 @@ def fetch_ranking(game: str, opener=urlopen) -> dict:
             "sha256": hashlib.sha256(raw).hexdigest()}
 
 
+def validate_history_snapshot(game, snapshot):
+    """Accept only the existing parser's exact, bounded historical format."""
+    if game not in NAMES or not isinstance(snapshot, dict):
+        raise ValueError("Histórico externo inválido")
+    if (snapshot.get("status") != "externo" or snapshot.get("scope") != "geral · 1º prêmio"
+            or snapshot.get("unit") != "dias"
+            or snapshot.get("source") != BASE + "?l=" + NAMES[game][0]
+            or not isinstance(snapshot.get("sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", snapshot["sha256"])):
+        raise ValueError("Origem ou formato do histórico externo inválido")
+    checked = snapshot.get("checked_at")
+    if not isinstance(checked, str) or len(checked) > 40:
+        raise ValueError("Data do histórico externo inválida")
+    stamp = datetime.fromisoformat(checked)
+    if stamp.tzinfo is None or stamp.utcoffset() is None or stamp > datetime.now(TZ):
+        raise ValueError("Data do histórico externo inválida")
+    items = snapshot.get("items")
+    if not isinstance(items, list) or len(items) != 5:
+        raise ValueError("Histórico externo incompleto")
+    seen = set()
+    previous_days = 100000
+    clean_items = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Item histórico inválido")
+        group, days = item.get("group"), item.get("days")
+        if (type(group) is not int or not 1 <= group <= 25 or group in seen
+                or item.get("name") != ANIMALS[group - 1]
+                or type(days) is not int or not 0 <= days <= 99999
+                or days > previous_days):
+            raise ValueError("Item histórico inválido")
+        seen.add(group)
+        previous_days = days
+        clean_items.append({"group": group, "name": ANIMALS[group - 1], "days": days})
+    return {"status": "externo", "scope": "geral · 1º prêmio", "unit": "dias",
+            "items": clean_items, "source": snapshot["source"], "checked_at": checked,
+            "sha256": snapshot["sha256"]}
+
+
 class StatsFeed:
-    def __init__(self):
+    def __init__(self, store=None):
         self.lock = threading.Lock()
         self.data = {game: {"status": "aguardando", "items": []} for game in NAMES}
         self.last_valid = {}
+        self.store = store
+        self.refresh_lock = threading.Lock()
+        self.history_storage = {}
+        if store is not None:
+            for game in NAMES:
+                try:
+                    saved = store.load_external_ranking_history(game)
+                    if saved is not None:
+                        self.last_valid[game] = validate_history_snapshot(game, saved)
+                        self.history_storage[game] = "persistido"
+                    else:
+                        self.history_storage[game] = "sem_historico"
+                except Exception:
+                    # A damaged/unreadable cache must not prevent startup.
+                    self.history_storage[game] = "indisponivel"
 
     def status(self):
         with self.lock:
             result = deepcopy(self.data)
             last_valid = deepcopy(self.last_valid)
+            history_storage = dict(self.history_storage)
         now = datetime.now(TZ)
         for game, item in result.items():
             if item["status"] == "externo" and now - datetime.fromisoformat(item["checked_at"]) > timedelta(minutes=15):
@@ -124,18 +179,33 @@ class StatsFeed:
                 # Historical only: never put stale items back into current ranking.
                 item["last_valid"] = last_valid[game]
                 item["last_valid"]["status"] = "historico_externo"
+            if game in history_storage:
+                item["history_storage"] = history_storage[game]
         return result
 
     def refresh(self):
-        for game in NAMES:
-            try:
-                result = fetch_ranking(game)
-            except Exception as exc:
-                result = {"status": "falha", "items": [], "detail": str(exc)[:160]}
-            with self.lock:
-                self.data[game] = result
-                if result.get("status") == "externo":
-                    self.last_valid[game] = deepcopy(result)
+        # Do not race a manual refresh against the background worker.
+        with self.refresh_lock:
+            for game in NAMES:
+                storage_status = None
+                try:
+                    result = fetch_ranking(game)
+                    if self.store is not None:
+                        result = validate_history_snapshot(game, result)
+                        try:
+                            self.store.save_external_ranking_history(game, result)
+                            storage_status = "persistido"
+                        except Exception:
+                            # A disk failure cannot erase a valid reading in memory.
+                            storage_status = "somente_memoria"
+                except Exception as exc:
+                    result = {"status": "falha", "items": [], "detail": str(exc)[:160]}
+                with self.lock:
+                    self.data[game] = result
+                    if result.get("status") == "externo":
+                        self.last_valid[game] = deepcopy(result)
+                    if storage_status is not None:
+                        self.history_storage[game] = storage_status
 
     def run(self, stop_event):
         while not stop_event.is_set():
