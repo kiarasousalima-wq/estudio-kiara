@@ -26,3 +26,65 @@ jobs:
       - run: python -m unittest discover -s tests -q
       - run: node --check kiara3/static/painel.js
       - run: node tests/test_live_screens.cjs
+      - run: node tests/test_ranking_history_panel.cjs
+  pacote:
+    needs: regressao
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Montar pacote original da linha 4.2.1
+        working-directory: ESTUDIO_KIARA_3
+        run: python -c "from pathlib import Path; from kiara3.release import build; print(build(Path('.'), Path('../dist')))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manutencao-421-pacote
+          path: dist/
+          if-no-files-found: error
+  atualizador-original:
+    needs: pacote
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: manutencao-421-pacote
+          path: dist/
+      - run: python ci/test_maintenance_421.py dist/ESTUDIO_KIARA_3_V9.zip dist/LATEST3.json
+  preparar-publicacao:
+    needs: atualizador-original
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: manutencao-421-pacote
+          path: dist/
+      - name: Conferir e guardar pacote testado no ramo de manutencao
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "9cc2940e4b48429b06a94dacdff42a93aff330f8"
+          test "$(git ls-remote origin refs/heads/manutencao/4.2.1-fontes | cut -f1)" = "$GITHUB_SHA"
+          cp dist/ESTUDIO_KIARA_3_V9.zip publicacao3/
+          cp dist/LATEST3.json publicacao3/
+          python ci/verify_release3.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- publicacao3/ESTUDIO_KIARA_3_V9.zip publicacao3/LATEST3.json
+          git commit -m "Guarda pacote de manutencao 4.2.1 validado"
+          git push origin HEAD:refs/heads/manutencao/4.2.1-fontes
+          echo "PACOTE_PREPARADO $(git rev-parse HEAD)"
