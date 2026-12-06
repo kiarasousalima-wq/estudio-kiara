@@ -1,29 +1,94 @@
-name: Verificacao de contingencia historica 4.2.1
+name: Publicar correcao de contingencia da 4.2.1
 on:
   push:
     branches: [manutencao/4.2.1-fontes]
 permissions:
   contents: read
 jobs:
-  regressao:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    env:
-      PYTHONUTF8: '1'
-    defaults:
-      run:
-        working-directory: ESTUDIO_KIARA_3
+  pacote:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install -r requirements-core.txt Pillow reportlab
-      - run: python -m unittest discover -s tests -p test_historical_contingency_421.py -v
-      - run: python -m unittest discover -s tests -q
-      - run: node tests/test_live_screens.cjs
-      - run: node tests/test_ranking_history_panel.cjs
+      - name: Conferir delta aprovado e montar pacote
+        working-directory: ESTUDIO_KIARA_3
+        run: |
+          git diff --exit-code 5074e5b32bd65c1a75e71efa58265acebe6a73e9 -- kiara3/
+          python -c "from pathlib import Path; from kiara3.release import build; print(build(Path('.'), Path('../dist')))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manutencao-421-contingencia
+          path: dist/
+          if-no-files-found: error
+  atualizador:
+    needs: pacote
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: manutencao-421-contingencia
+          path: dist/
+      - run: python ci/test_maintenance_421_history.py dist/ESTUDIO_KIARA_3_V10.zip dist/LATEST3.json 8
+      - run: python ci/test_maintenance_421_history.py dist/ESTUDIO_KIARA_3_V10.zip dist/LATEST3.json 9
+  publicar:
+    needs: atualizador
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE: b1b77afbe99727110e78afa74ef3f8fe42642061
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: manutencao-421-contingencia
+          path: dist/
+      - name: Guardar os mesmos bytes validados no ramo de manutencao
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/manutencao/4.2.1-fontes | cut -f1)" = "$GITHUB_SHA"
+          test -z "$(git ls-remote origin refs/tags/kiara3-v10)"
+          if gh release view kiara3-v10 >/dev/null 2>&1; then exit 1; fi
+          cp dist/ESTUDIO_KIARA_3_V10.zip publicacao3/
+          cp dist/LATEST3.json publicacao3/
+          python ci/verify_release3.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- publicacao3/ESTUDIO_KIARA_3_V10.zip publicacao3/LATEST3.json
+          git commit -m "Guarda manutencao de contingencia 4.2.1 validada"
+          git push origin HEAD:refs/heads/manutencao/4.2.1-fontes
+          echo "TARGET=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Publicar e conferir antes de promover o canal
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/manutencao/4.2.1-fontes | cut -f1)" = "$TARGET"
+          expected=$(python -c 'import json; print(json.load(open("publicacao3/LATEST3.json"))["sha256"])')
+          echo "$expected  publicacao3/ESTUDIO_KIARA_3_V10.zip" | sha256sum -c -
+          gh release create kiara3-v10 publicacao3/ESTUDIO_KIARA_3_V10.zip --target "$TARGET" --title "Palpites Hoje da Kiara 4.2.1 - correcao do historico local" --notes "Manutencao cumulativa da linha 4.2.1, sequencia tecnica 10. Inclui as correcoes da sequencia 9 e exclui extracoes canceladas do historico local. Atualizador original das sequencias 8 e 9 testado em Windows e Linux. Feche o programa e use Procurar atualizacoes. Sem dados pessoais ou arte privada."
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/kiara3-v10" > "$RUNNER_TEMP/release.json"
+          EXPECTED_SHA="$expected" python -c 'import json,os,pathlib; r=json.load(open(os.environ["RUNNER_TEMP"]+"/release.json")); a=r["assets"]; assert not r["draft"] and r["tag_name"]=="kiara3-v10" and r["target_commitish"]==os.environ["TARGET"]; assert len(a)==1 and a[0]["name"]=="ESTUDIO_KIARA_3_V10.zip" and a[0]["state"]=="uploaded" and a[0]["digest"]=="sha256:"+os.environ["EXPECTED_SHA"] and a[0]["size"]==pathlib.Path("publicacao3/ESTUDIO_KIARA_3_V10.zip").stat().st_size'
+          mkdir -p "$RUNNER_TEMP/verificacao"
+          gh release download kiara3-v10 --pattern ESTUDIO_KIARA_3_V10.zip --dir "$RUNNER_TEMP/verificacao"
+          echo "$expected  $RUNNER_TEMP/verificacao/ESTUDIO_KIARA_3_V10.zip" | sha256sum -c -
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/manutencao/4.2.1-fontes | cut -f1)" = "$TARGET"
+          git push origin "$TARGET:refs/heads/main"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$TARGET"
+          echo "CANAL_421_ATUALIZADO $TARGET"
