@@ -1,0 +1,46 @@
+name: Publicar manutencao 4.2.1 validada
+on:
+  push:
+    branches: [publicacao/4.2.1-fontes]
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: b1b77afbe99727110e78afa74ef3f8fe42642061
+      BASE: 9cc2940e4b48429b06a94dacdff42a93aff330f8
+      EXPECTED_SHA: 764308aefad6792e7abcf628c1ae7da36ef2fb9330ab3eb70e523358f08c21c7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verificar commit, arquivo e canal antes de publicar
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/manutencao/4.2.1-fontes | cut -f1)" = "$TARGET"
+          git checkout --detach "$TARGET"
+          python ci/verify_release3.py
+          echo "$EXPECTED_SHA  publicacao3/ESTUDIO_KIARA_3_V9.zip" | sha256sum -c -
+          test -z "$(git ls-remote origin refs/tags/kiara3-v9)"
+          if gh release view kiara3-v9 >/dev/null 2>&1; then echo "Release existente; abortando"; exit 1; fi
+          gh release create kiara3-v9 publicacao3/ESTUDIO_KIARA_3_V9.zip --target "$TARGET" --title "Palpites Hoje da Kiara 4.2.1 - manutencao de fontes" --notes "Mesma linha 4.2.1, sequencia tecnica 9. Corrige timeout e preserva historico com origem e data, diagnostico e backup. Atualizador original da sequencia 8 testado em Windows e Linux. Feche o programa e use Procurar atualizacoes. Para instalacoes anteriores a sequencia 8, siga as instrucoes da release 4.2.1 original para preservar midias. Nenhum dado pessoal ou arte privada incluido."
+      - name: Verificar bytes publicados antes de disponibilizar atualizacao
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/kiara3-v9" > "$RUNNER_TEMP/release.json"
+          python -c 'import json,os,pathlib; r=json.load(open(os.environ["RUNNER_TEMP"]+"/release.json")); a=r["assets"]; assert not r["draft"] and r["tag_name"]=="kiara3-v9" and r["target_commitish"]==os.environ["TARGET"]; assert len(a)==1 and a[0]["name"]=="ESTUDIO_KIARA_3_V9.zip" and a[0]["state"]=="uploaded" and a[0]["digest"]=="sha256:"+os.environ["EXPECTED_SHA"] and a[0]["size"]==pathlib.Path("publicacao3/ESTUDIO_KIARA_3_V9.zip").stat().st_size'
+          mkdir -p "$RUNNER_TEMP/verificacao"
+          gh release download kiara3-v9 --pattern ESTUDIO_KIARA_3_V9.zip --dir "$RUNNER_TEMP/verificacao"
+          echo "$EXPECTED_SHA  $RUNNER_TEMP/verificacao/ESTUDIO_KIARA_3_V9.zip" | sha256sum -c -
+          echo "PUBLICACAO_VERIFICADA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/manutencao/4.2.1-fontes | cut -f1)" = "$TARGET"
+          git push origin "$TARGET:refs/heads/main"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$TARGET"
+          echo "CANAL_421_ATUALIZADO $TARGET"
