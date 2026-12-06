@@ -92,6 +92,30 @@ class Store:
                             ("true" if value else "false", key))
             self._audit("configuracao", {"key": key, "value": value})
 
+    def load_external_ranking_history(self, game):
+        """Internal historical cache, stored with the existing SQLite backup."""
+        if game not in GAMES:
+            raise ValueError("Modalidade desconhecida")
+        with self.lock:
+            row = self.db.execute("SELECT value FROM settings WHERE key=?",
+                                  ("external_ranking_history_v1:" + game,)).fetchone()
+        if row is None:
+            return None
+        raw = row[0]
+        if not isinstance(raw, str) or len(raw) > 16384:
+            raise ValueError("Histórico externo inválido")
+        return json.loads(raw)
+
+    def save_external_ranking_history(self, game, snapshot):
+        if game not in GAMES or not isinstance(snapshot, dict):
+            raise ValueError("Histórico externo inválido")
+        raw = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        if len(raw) > 16384:
+            raise ValueError("Histórico externo acima do limite")
+        with self.lock, self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)",
+                            ("external_ranking_history_v1:" + game, raw))
+
     def focus_game(self):
         with self.lock:
             row = self.db.execute("SELECT value FROM settings WHERE key='focus_game'").fetchone()

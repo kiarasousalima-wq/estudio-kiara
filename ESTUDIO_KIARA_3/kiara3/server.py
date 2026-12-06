@@ -60,7 +60,7 @@ class KiaraServer(ThreadingHTTPServer):
         self.config = config
         self.config_path = Path(config_path) if config_path else None
         self.poller = Poller(store, config.get("sources", []))
-        self.stats = StatsFeed()
+        self.stats = StatsFeed(store)
         self.obs = OBS(config.get("obs", {}))
         self.stop_event = threading.Event()
         self.obs_sync_status = {"status": "desativado"}

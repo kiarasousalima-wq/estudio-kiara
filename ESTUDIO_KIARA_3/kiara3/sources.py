@@ -5,13 +5,16 @@ Nenhum site HTML é tratado como fonte confiável sem um adaptador validado.
 
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 import re
 import threading
+import time
 from html import unescape
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from urllib.parse import urlparse
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from .core import TZ, normalize_prizes, parse_time
@@ -206,6 +209,17 @@ def validate_sources(sources):
         hosts.add(parsed.hostname)
 
 
+def retry_timeout(operation):
+    """One bounded retry only for a transport timeout, not invalid data or HTTP errors."""
+    try:
+        return operation()
+    except (TimeoutError, URLError) as exc:
+        if not isinstance(exc, TimeoutError) and not isinstance(exc.reason, TimeoutError):
+            raise
+        time.sleep(0.5)
+        return operation()
+
+
 class Poller:
     def __init__(self, store, sources):
         validate_sources(sources)
@@ -218,13 +232,18 @@ class Poller:
 
     def status(self):
         with self.lock:
-            return dict(self.health)
+            return deepcopy(self.health)
 
     def _set_health(self, sid, event_id, status, now, detail=None, verification=None):
         with self.lock:
             previous = self.health.get(sid, {"events": {}})
-            before = previous.get("events", {}).get(event_id, {}).get("status")
+            prior_event = previous.get("events", {}).get(event_id, {})
+            before = prior_event.get("status")
             item = {"status": status, "at": now.isoformat()}
+            if status == "ok":
+                item["last_ok_at"] = item["at"]
+            elif prior_event.get("last_ok_at"):
+                item["last_ok_at"] = prior_event["last_ok_at"]
             if detail:
                 item["detail"] = detail[:160]
             if verification:
@@ -271,7 +290,7 @@ class Poller:
 
         if jobs:
             with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as pool:
-                futures = {pool.submit(fetch, job): job for job in jobs.values()}
+                futures = {pool.submit(retry_timeout, lambda job=job: fetch(job)): job for job in jobs.values()}
                 for future in as_completed(futures):
                     job = futures[future]
                     sid = job["source"]["id"]
