@@ -17,4 +17,22 @@ Automático usa a agenda e as janelas existentes. Esperar é a tela de espera; R
 
 O banco fica em `dados/kiara.sqlite3`; configurações visuais/música em `dados/production.json` e `dados/music`. As artes ficam em `kiara3/static/assets`. Modelos em `modelos`. São dados privados, preservados pelas atualizações e excluídos do repositório público.
 
+## Restaurar uma cópia do banco em outro perfil
+
+Na pasta do programa, com o Python usado pelo Estúdio, execute:
+
+```text
+python -m kiara3.backup "dados/backups/ARQUIVO.sqlite3" "dados-recuperados"
+```
+
+Escolha um backup real da pasta `dados/backups` e um caminho novo. O comando verifica a integridade do SQLite e a compatibilidade do banco. Ele preserva o backup original e recusa destinos existentes. A cópia restaurada começa em emergência, com a publicação desligada.
+
+Para revisar o perfil separado do banco em uso, abra o supervisor em outra porta:
+
+```text
+python SUPERVISOR_KIARA_3.py --port 8791 --data "dados-recuperados"
+```
+
+Confira o histórico no painel da porta escolhida antes de usar a cópia. O backup SQLite inclui o histórico, os palpites e as preferências do banco. Músicas, artes, modelos e arquivos de configuração externos precisam de cópias próprias.
+
 Esta é uma evolução da base existente. Não significa que todos os requisitos do planejamento global estejam homologados: fontes reais, OBS no computador do operador, editor livre completo e outras pendências estão discriminados no relatório.
