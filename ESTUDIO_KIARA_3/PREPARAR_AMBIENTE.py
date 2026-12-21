@@ -143,7 +143,7 @@ def main(argv=None):
             python = ensure_runtime(log)
             print('Ambiente do programa e da captura: ' + str(python))
             log.write('Runtime: ' + str(python) + '\n')
-            check = subprocess.run([str(python), '-c', 'import pypdf, websockets; assert 14 <= int(websockets.__version__.split(".")[0]) < 17'], capture_output=True)
+            check = subprocess.run([str(python), '-c', 'import pypdf, websockets, cryptography; assert 14 <= int(websockets.__version__.split(".")[0]) < 17 and cryptography.__version__ == "46.0.4"'], capture_output=True)
             if check.returncode:
                 run(binary_install(python, 'requirements-core.txt'), log)
             if args.install:

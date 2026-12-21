@@ -1,0 +1,3 @@
+# Diretriz Android
+
+Em 01/12/2026, o titular solicitou remover as versões antigas do APK e não reaproveitar nenhum APK ou código Android anterior. Esta decisão revoga todas as diretrizes anteriores de reaproveitamento dos APKs 0.4, 0.13 e versões intermediárias. Não reconstruir a partir de seus fontes, artefatos, backups ou histórico Git. Um eventual novo projeto Android deve começar independente, conforme autorização e escopo do titular. Não alterar o sistema para PC nem o OBS como parte da limpeza ou do desenvolvimento Android sem autorização específica. Esta limpeza retira os arquivos Android antigos da árvore atual; não apaga automaticamente histórico Git, artefatos de Actions ou cópias locais.
