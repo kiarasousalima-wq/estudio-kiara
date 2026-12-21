@@ -27,10 +27,51 @@ final class OnlineClient {
    }
   } finally {c.disconnect();}
  }
+ // Port of the existing PC 5.1 last_results/historical_results exclusion rule:
+ // canceled, conflicting and explicitly withdrawn records must never return as live/history.
+ static boolean excluded(JSONObject row){
+  if(row.optBoolean("withdrawn",false)||row.optBoolean("canceled",false)||(!row.isNull("canceled_at")&&!row.optString("canceled_at","").isEmpty()))return true;
+  String status=row.optString("status","").toLowerCase(java.util.Locale.ROOT);
+  JSONObject publication=row.optJSONObject("publication");
+  JSONObject verification=row.optJSONObject("verification");
+  return "conflito".equals(status)||"cancelada".equals(status)||"retirado".equals(status)||
+   (publication!=null&&"retirado".equals(publication.optString("action")))||
+   (verification!=null&&"conflito".equals(verification.optString("status")));
+ }
+ static String identity(String game,String draw)throws IOException{
+  long t=PresentationRules.timestamp(draw);
+  if(!SnapshotRules.validGame(game)||t<0)throw new IOException("Identidade de retirada inválida");
+  return game+"|"+t;
+ }
+ static JSONObject enforceWithdrawals(JSONObject payload)throws Exception{
+  java.util.Set<String> blocks=new java.util.HashSet<>();
+  if(payload.has("withdrawals")){
+   JSONArray withdrawn=payload.getJSONArray("withdrawals");
+   if(withdrawn.length()>1000)throw new IOException("Lista de retiradas excessiva");
+   for(int i=0;i<withdrawn.length();i++){
+    JSONArray pair=withdrawn.getJSONArray(i);
+    if(pair.length()!=2)throw new IOException("Retirada inválida");
+    blocks.add(identity(pair.getString(0),pair.getString(1)));
+   }
+  }
+  for(String key:new String[]{"live","history","position_checks"}){
+   if(!payload.has(key))continue;
+   JSONArray records=payload.getJSONArray(key),out=new JSONArray();
+   for(int i=0;i<records.length();i++){
+    JSONObject row=records.optJSONObject(i);
+    if(row==null||excluded(row))continue;
+    boolean blocked=blocks.contains(identity(row.optString("game"),row.optString("draw_at")));
+    // A conflict marker contains no result and must remain visible for diagnostics.
+    if(!blocked||("position_checks".equals(key)&&"conflict".equals(row.optString("position_state"))))out.put(row);
+   }
+   payload.put(key,out);
+  }
+  return payload;
+ }
  static State load() throws Exception {
   JSONObject payload=fetch(ENDPOINT);
   if(payload.getInt("schema")!=1||!"kiara-online".equals(payload.getString("service"))||!payload.getBoolean("ready"))throw new IOException("Serviço indisponível");
   if(payload.optJSONArray("live")==null||payload.optJSONArray("history")==null||payload.optJSONArray("agenda")==null)throw new IOException("Contrato incompleto");
-  return new State(true,payload);
+  return new State(true,enforceWithdrawals(payload));
  }
 }
