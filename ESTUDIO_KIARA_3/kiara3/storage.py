@@ -94,6 +94,30 @@ class Store:
                             ("true" if value else "false", key))
             self._audit("configuracao", {"key": key, "value": value})
 
+    def load_external_ranking_history(self, game):
+        """Internal historical cache, stored with the existing SQLite backup."""
+        if game not in GAMES:
+            raise ValueError("Modalidade desconhecida")
+        with self.lock:
+            row = self.db.execute("SELECT value FROM settings WHERE key=?",
+                                  ("external_ranking_history_v1:" + game,)).fetchone()
+        if row is None:
+            return None
+        raw = row[0]
+        if not isinstance(raw, str) or len(raw) > 16384:
+            raise ValueError("Histórico externo inválido")
+        return json.loads(raw)
+
+    def save_external_ranking_history(self, game, snapshot):
+        if game not in GAMES or not isinstance(snapshot, dict):
+            raise ValueError("Histórico externo inválido")
+        raw = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        if len(raw) > 16384:
+            raise ValueError("Histórico externo acima do limite")
+        with self.lock, self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)",
+                            ("external_ranking_history_v1:" + game, raw))
+
     def focus_game(self):
         with self.lock:
             row = self.db.execute("SELECT value FROM settings WHERE key='focus_game'").fetchone()
@@ -157,16 +181,18 @@ class Store:
                 elif existing["cancel_reason"] == "Removida da agenda":
                     self.db.execute("UPDATE events SET canceled_at=NULL, cancel_reason=NULL WHERE id=?",
                                     (existing["id"],))
+                    self._top5_cache.pop(row["game"], None)
                     self._audit("agenda_reativou", {"event_id": existing["id"]})
                 if existing and existing["origin"] == "agenda" and existing["label"] != row["label"]:
                     self.db.execute("UPDATE events SET label=? WHERE id=?", (row["label"], existing["id"]))
                     self._audit("agenda_renomeou", {"event_id": existing["id"], "label": row["label"]})
-            rows = self.db.execute("SELECT id, draw_at, canceled_at FROM events WHERE origin='agenda'").fetchall()
+            rows = self.db.execute("SELECT id, game, draw_at, canceled_at FROM events WHERE origin='agenda'").fetchall()
             for row in rows:
                 day = parse_time(row["draw_at"]).date()
                 if start <= day < end and row["id"] not in desired_ids and not row["canceled_at"]:
                     self.db.execute("UPDATE events SET canceled_at=?, cancel_reason='Removida da agenda' WHERE id=?",
                                     (self._now(), row["id"]))
+                    self._top5_cache.pop(row["game"], None)
                     self._audit("agenda_removeu", {"event_id": row["id"]})
 
     def set_event_canceled(self, event_id, canceled, reason=""):
@@ -176,11 +202,12 @@ class Store:
         if canceled and not 3 <= len(reason) <= 180:
             raise ValueError("Informe o motivo do cancelamento (3 a 180 caracteres)")
         with self.lock, self.db:
-            row = self.db.execute("SELECT id FROM events WHERE id=?", (event_id,)).fetchone()
+            row = self.db.execute("SELECT id, game FROM events WHERE id=?", (event_id,)).fetchone()
             if not row:
                 raise ValueError("Extração não encontrada")
             self.db.execute("UPDATE events SET canceled_at=?, cancel_reason=? WHERE id=?",
                             (self._now() if canceled else None, reason if canceled else None, event_id))
+            self._top5_cache.pop(row["game"], None)
             self._audit("evento_cancelado" if canceled else "evento_reativado",
                         {"event_id": event_id, "reason": reason})
 
@@ -412,7 +439,7 @@ class Store:
         with self.lock:
             if game in self._top5_cache:
                 return self._top5_cache[game]
-            rows = self.db.execute("SELECT id FROM events WHERE game=? AND confirmed_at IS NOT NULL "
+            rows = self.db.execute("SELECT id FROM events WHERE game=? AND confirmed_at IS NOT NULL AND canceled_at IS NULL "
                                    "ORDER BY draw_at DESC LIMIT 500", (game,)).fetchall()
             groups = []
             for row in rows:

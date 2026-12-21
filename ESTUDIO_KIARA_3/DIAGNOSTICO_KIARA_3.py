@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import socket
 import sqlite3
 import sys
@@ -53,9 +54,8 @@ def check_data(data_dir):
     db = data_dir / "kiara.sqlite3"
     if db.exists():
         try:
-            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-            res = con.execute("PRAGMA integrity_check").fetchone()[0]
-            con.close()
+            with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+                res = con.execute("PRAGMA integrity_check").fetchone()[0]
         except sqlite3.Error as exc:
             return ("FALHA", f"Banco ilegível: {exc}")
         return ("OK", "Banco íntegro") if res == "ok" else ("FALHA", f"Banco com erro: {res}")
@@ -87,13 +87,13 @@ def run(data_dir=None, port=8790, network=True):
             ("Arquivos", check_files()), ("Dados", check_data(data_dir))]
     rows.append(("Porta", ("OK", f"Porta {port} livre") if port_free(port) else
                  ("AVISO", f"Porta {port} em uso (talvez o estúdio já esteja aberto; senão use --port 8791)")))
-    rows.append(("OBS", ("OK", "Servidor WebSocket do OBS respondeu na porta 4455") if port_open(4455) else
+    rows.append(("OBS", ("OK", "Porta TCP 4455 respondeu; autenticação OBS ainda não verificada") if port_open(4455) else
                  ("AVISO", "OBS WebSocket não respondeu em 4455 (ignore se OBS está fechado ou se não usa troca de cenas)")))
     try:
-        import obsws_python  # noqa: F401
-        rows.append(("Biblioteca OBS", ("OK", "obsws-python instalada")))
+        from websockets.sync.client import connect  # noqa: F401
+        rows.append(("Biblioteca OBS", ("OK", "websockets: cliente OBS disponível")))
     except ImportError:
-        rows.append(("Biblioteca OBS", ("AVISO", "obsws-python ausente; só necessária para trocar cenas pelo painel")))
+        rows.append(("Biblioteca OBS", ("AVISO", "websockets ausente ou incompatível; use requirements-obs.txt")))
     if network:
         rows += [("Fonte", check_url(n, u)) for n, u in URLS.items()]
         rows += [("TOP 5", check_ranking(g)) for g in ("rio", "look", "federal")]

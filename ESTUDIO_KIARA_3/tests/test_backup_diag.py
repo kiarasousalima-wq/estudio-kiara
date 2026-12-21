@@ -53,6 +53,7 @@ class DiagnosticTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "kiara.sqlite3").write_bytes(b"isto nao e um banco sqlite" * 50)
             self.assertEqual(diag.check_data(Path(tmp))[0], "FALHA")
+            (Path(tmp) / "kiara.sqlite3").unlink()
 
 
 if __name__ == "__main__":
