@@ -64,14 +64,30 @@ def snapshot():
             return {**stale,"instance_id":INSTANCE_ID}
         return {**STATE,"instance_id":INSTANCE_ID}
 
+def state_for_client(state, calendar_version=""):
+    """Negotiate presentation only; never modify the source state or history."""
+    out=dict(state)
+    legacy=out.pop("_legacy_agenda",None)
+    if calendar_version=="2":
+        return out
+    if legacy is None:
+        legacy=[e for e in out.get("agenda",[]) if e.get("game")!="federal"]
+    out["agenda"]=legacy
+    out["next"]=(legacy[0]["label"]+" · "+legacy[0]["date"]) if legacy else "Sem horário de referência"
+    out["agenda_scope"]="Horários de referência do PC, sujeitos a mudanças; sem calendário Federal presumido."
+    out.pop("federal_calendar",None)
+    return out
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path not in ("/health","/v1/state"):
             self.send_error(404);return
-        body=json.dumps(snapshot(),ensure_ascii=False).encode()
+        state=state_for_client(snapshot(),self.headers.get("X-Kiara-Calendar",""))
+        body=json.dumps(state,ensure_ascii=False).encode()
         self.send_response(200)
         self.send_header("Content-Type","application/json; charset=utf-8")
         self.send_header("Cache-Control","no-store")
+        self.send_header("Vary","X-Kiara-Calendar")
         self.send_header("Content-Length",str(len(body)))
         self.end_headers()
         self.wfile.write(body)
