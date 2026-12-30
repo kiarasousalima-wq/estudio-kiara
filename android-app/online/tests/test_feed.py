@@ -21,6 +21,19 @@ class FeedTests(unittest.TestCase):
     def test_one_source_never_confirms(self):
         data=pages("look");del data[("bicholoterias","look")]
         self.assertEqual(project(NOW,data)["live"],[])
+
+    def test_bicho_certo_decoration_classes_preserve_rio_and_look(self):
+        data = {**pages("rio"), **pages("look")}
+        for game in ("rio", "look"):
+            source = ("bichocerto", game)
+            data[source] = data[source].replace(
+                'class="col-lg-4 mb-4"', 'class="col-lg-4 mb-4 bc-result-natal-card"')
+        results = {row["game"]: row["prizes"] for row in project(NOW, data)["live"]}
+        self.assertEqual(results, {
+            "rio": ["6909", "6389", "5213", "9259", "8731", "6501", "141"],
+            "look": ["6967", "1659", "7967", "9694", "6952", "3239", "558"],
+        })
+
     def test_conflict_blocks_draw(self):
         data=pages("look")
         data[("bicholoterias","look")]=data[("bicholoterias","look")].replace('class="milhar">558','class="milhar">559')

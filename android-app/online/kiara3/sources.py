@@ -65,7 +65,9 @@ def parse_bichocerto(page: str, game: str, draw_at: str) -> list[str]:
     prefix = "LOOK-GO" if game == "look" else {9: "PPT-RJ", 11: "PTM-RJ", 14: "PT-RJ", 16: "PTV-RJ", 18: "PTN-RJ", 21: "COR-RJ"}[draw.hour]
     expected = f"{prefix} {draw.hour:02d}:{source_minute:02d}"
     date = draw.strftime("%d/%m/%Y")
-    for segment in re.split(r'<div class="col-lg-4 mb-4"', page)[1:]:
+    # O identificador do quadro permanece o mesmo quando o portal muda a decoração.
+    cards = re.split(r'''<div\b[^>]*\s+id\s*=\s*(?:"div_display_\d+"|'div_display_\d+')[^>]*>''', page, flags=re.I)
+    for segment in cards[1:]:
         title = re.search(r'card-title p-0 text-light">Resultado ([^<]+)</h5>', segment)
         found_date = re.search(r'<p class="text-light small mb-0">(\d{2}/\d{2}/\d{4})', segment)
         if title and found_date and title.group(1).strip() == expected and found_date.group(1) == date:
